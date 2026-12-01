@@ -1,6 +1,39 @@
 
 ---
 
+## 2026-12-02 —— beta3：4.0.5.0 适配、模块管理、时区跟随
+
+**系统升级带来的变化**：
+- 手机 OTA 到 OS4.0.5.0（Android 17），OTA 覆盖了两个 recovery 分区（Skyward 被冲掉）
+- 从手机直接 dump 新官方 recovery（sha256 78274cfc…）作为新底包，官方服务器暂未发布 4.0.5.0 完整包
+- config 的 stock 段更新；`package` 为空时校验放行（ unpublished 状态）
+
+**新增模块管理**（参考 Magisk UI）：
+- 读 /data/adb/modules/*/module.prop，名称/版本/作者 + 开关
+- 开关 = disable 文件增删；staged 模块（modules_update 中）显示"下次启动生效"且不响应切换
+- 点行体进详情页；真机验证 27 个模块全部读出
+
+**时区跟随（移植上游 761cdc4）**：
+- DeviceInfo.time_zone + kept_time_zone（解析 init 的 persistent_properties protobuf）
+- recovery 启动：kept settings 优先，否则跟随系统
+
+**再次踩坑（stale binary 第三次）**：
+- `tail` 管道吞掉 cargo ndk 失败的 exit code → packer 用旧二进制打包。修复：全部用 `PIPESTATUS[0]` 判断
+- `strings` 不支持多字节中文：验证中文字符串要用 `grep -c` 而非 `strings | grep`
+- 版本号 bump 后忘记同步 WSL → 打出 beta2 串的"beta3"镜像。修复：构建脚本先 `grep ^version Cargo.toml` 打印确认
+
+**已知新 bug**：
+- Skyward recovery 运行数分钟后 USB 枚举丢失（adb 掉线、屏幕 UI 不受影响）。两次真机验证均复现。怀疑与 USB 控制器休眠或 adb 守护有关，待查
+
+**上游 0.5.1 评估**：squash fork 无共同历史，逐提交评估移植。时区跟随已移植；backup 重构/super 整刷/Rust 1.100 重构与我们并行重构冲突，暂不移植；f00a771 的 unused_dependencies=deny 需先清掉手头的 unused 依赖才能上。
+
+**真机验证状态**：
+- ✅ 系统信息、WLAN 自动连接、weaver 解密链路、27 模块读取、版本串 beta3
+- ⏳ UI 层点验（AOD 开关、文件管理、安装日志）因 USB 掉线中断
+
+
+---
+
 ## 2026-11-24 —— 刷机可用性、文件管理、AOD 设置与 15 语言骨架
 
 **刷入（最重要）**：
