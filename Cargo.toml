@@ -27,11 +27,12 @@ members = [
 ]
 
 [workspace.package]
-version = "0.3.1-beta2"
+version = "0.3.1-beta3"
 edition = "2021"
 license = "GPL-3.0-or-later"
 
 [workspace.dependencies]
+prost = "0.14"
 libc = "0.2.175"
 anyhow = "1.0.100"
 serde = { version = "1.0.228", features = ["derive"] }

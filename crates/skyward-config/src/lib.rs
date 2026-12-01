@@ -729,13 +729,18 @@ impl DeviceConfig {
             }
         }
         if let Some(stock) = &cfg.stock {
-            let name = stock.package.rsplit('/').next().unwrap_or_default();
-            ensure!(
-                stock.package.starts_with("https://") && name.ends_with(".zip") && name.contains(&stock.version) && !stock.version.is_empty(),
-                "[stock] package: {} is not an HTTPS address of the full package of {}",
-                stock.package,
-                stock.version
-            );
+            // A package the maker's server has not published yet leaves the
+            // address empty: the recovery came off the phone itself then,
+            // and only its sum names where it came from.
+            if !stock.package.is_empty() {
+                let name = stock.package.rsplit('/').next().unwrap_or_default();
+                ensure!(
+                    stock.package.starts_with("https://") && name.ends_with(".zip") && name.contains(&stock.version) && !stock.version.is_empty(),
+                    "[stock] package: {} is not an HTTPS address of the full package of {}",
+                    stock.package,
+                    stock.version
+                );
+            }
             ensure!(
                 stock.recovery.len() == 64 && stock.recovery.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
                 "[stock] recovery: {} is not a SHA-256 in lowercase hex",
@@ -804,9 +809,12 @@ mod tests {
         // it comes from is the one whose recovery partition the configuration
         // names by its sum.
         let stock = cfg.stock.expect("xuanyuan is built on a stock build");
-        assert_eq!(stock.version, "OS4.0.4.0.XOACNXM");
+        assert_eq!(stock.version, "OS4.0.5.0.XOACNXM");
         assert_eq!(stock.recovery.len(), 64, "a SHA-256 is 64 hex characters");
-        assert!(stock.package.starts_with("https://"), "the package is fetched over HTTPS");
+        // The maker's server has not published a full package for this build
+        // yet, so the recovery came off the phone itself and the package
+        // field is empty until one is published.
+        assert!(stock.package.is_empty() || stock.package.starts_with("https://"));
         // Nothing is handed to another account: the secure element's service
         // runs as root, and a hand-over that fails stops the whole key start
         // over a node nothing else opens.
