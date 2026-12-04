@@ -1365,8 +1365,6 @@ pub fn run(cfg: &DeviceConfig, font: &Path, mono: &Path, request: bcb::Request, 
     // properties - so it is read there, once the partition is up.
     if app.state.time_zone == 0 {
         let zone = skyward_crypto::data::kept_time_zone(Path::new(skyward_crypto::data::MOUNT))
-            .ok()
-            .flatten()
             .or(info.time_zone.clone());
         if let Some(zone) = zone.as_deref() {
             app.time_zone_named(zone);
