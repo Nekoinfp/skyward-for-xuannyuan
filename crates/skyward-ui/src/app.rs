@@ -1010,6 +1010,8 @@ pub enum Confirm {
     DeleteEntry,
     /// Delete the backup the restore page shows.
     DeleteBackup,
+    /// Take the module the module page shows away.
+    DeleteModule,
     /// Install the update that waits to be agreed to.
     Install,
     /// Install an update that erases all user data after it.
@@ -1557,6 +1559,9 @@ pub enum Action {
     ModuleDetail(usize),
     /// Read the modules under the data partition again.
     RefreshModules,
+    /// Ask whether to take the module the detail page shows away, and show
+    /// the slide that does it.
+    AskDeleteModule,
     /// Open the page that adds a network by hand.
     AddNetwork,
     /// Type into this field of the page that adds a network.
@@ -2002,6 +2007,9 @@ pub struct State {
     pub selected_module: usize,
     /// A module switch that could not be changed: what it said.
     pub module_failure: Option<String>,
+    /// Whether the module page has been asked to take its module away, and
+    /// is showing the slide that does it.
+    pub asking_delete_module: bool,
     pub mount_failure: Option<MountFailure>,
     /// Which of [`BACKUP_PARTS`] a backup takes.
     pub backup: [bool; 4],
@@ -2267,6 +2275,7 @@ impl Default for State {
             modules: Ok(Vec::new()),
             selected_module: 0,
             module_failure: None,
+            asking_delete_module: false,
             mount_failure: None,
             backup: [true, true, false, true],
             backup_to: Place::Storage,
@@ -2570,6 +2579,9 @@ pub enum Effect {
     /// Turn the module `id` on or off, telling how it went with
     /// [`App::module_toggled`].
     ToggleModule { id: String, enable: bool },
+    /// Take the module `id` away, telling how it went with
+    /// [`App::module_removed`].
+    DeleteModule { id: String },
     /// Read `url` off the web, telling the page what came back with
     /// [`App::browse_read`].
     Browse(String),
@@ -4538,6 +4550,25 @@ impl App {
         self.refresh();
     }
 
+    /// The module the detail page showed was taken away, or why it was not.
+    pub fn module_removed(&mut self, outcome: Result<(), String>, now: u64) {
+        match outcome {
+            Ok(()) => {
+                self.state.module_failure = None;
+                // The page it was on is about a module that is gone: back to
+                // the list, which the caller has already read again.
+                self.leave(true);
+                while matches!(self.screen(), Screen::ModuleDetail) {
+                    self.stack.pop();
+                }
+                self.settle_page();
+                self.say(self.state.lang.pick(["模块已删除", "模組已刪除", "Module deleted"]), now);
+            }
+            Err(why) => self.state.module_failure = Some(why),
+        }
+        self.refresh();
+    }
+
     /// A module's switch was changed, or why it was not.
     pub fn module_toggled(&mut self, outcome: Result<(), String>, now: u64) {
         match outcome {
@@ -6386,7 +6417,18 @@ impl App {
             }
             Action::ModuleDetail(i) => {
                 self.state.selected_module = i;
+                // A slide half way through from another module is not this
+                // one's.
+                self.state.asking_delete_module = false;
+                self.state.confirm = 0.0;
                 self.open(Screen::ModuleDetail);
+            }
+            Action::AskDeleteModule => {
+                if self.state.modules.as_ref().is_ok_and(|m| m.get(self.state.selected_module).is_some()) {
+                    self.state.asking_delete_module = true;
+                    self.state.confirm = 0.0;
+                    self.refresh();
+                }
             }
             Action::RefreshModules => {
                 self.state.module_failure = None;
@@ -8224,6 +8266,17 @@ impl App {
                 // page while the delete it just began is still going.
                 None => return self.no_entry(now),
             },
+            Confirm::DeleteModule => {
+                let Some(m) = self.state.modules.as_ref().ok().and_then(|m| m.get(self.state.selected_module)) else {
+                    self.state.asking_delete_module = false;
+                    return Vec::new();
+                };
+                let id = m.id.clone();
+                self.state.asking_delete_module = false;
+                self.state.confirm = 0.0;
+                self.state.selected_module = 0;
+                fx.push(Effect::DeleteModule { id });
+            }
             // The partition has to be open; whether its users have unlocked
             // their own files makes no difference.
             Confirm::Avb => {
@@ -9759,6 +9812,55 @@ mod tests {
         // The staged one is not toggled here: it goes in with the next start.
         assert!(app.act(Action::ModuleToggle(0), 0).is_empty(), "a staged module is left alone");
         assert_eq!(app.deadline(0), Some(TOAST_MS), "it says why");
+    }
+
+    #[test]
+    fn the_module_detail_offers_a_switch_and_a_delete() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Modules, W, H, PPD);
+        app.set_modules(Ok(vec![module_row("zygisk", "Zygisk Next", "1.5.3", "Dr-TSNG", true, false)]));
+        tap(&mut app, &f, &i, Action::ModuleDetail(0));
+        assert_eq!(app.screen(), Screen::ModuleDetail);
+        let frame = app.frame(&f, &i);
+        assert!(frame.hits.iter().any(|h| h.action == Action::ModuleToggle(0)), "the switch is there");
+        assert!(frame.hits.iter().any(|h| h.action == Action::AskDeleteModule), "and the delete under it");
+        assert!(!frame.hits.iter().any(|h| h.action == Action::Confirm(Confirm::DeleteModule)), "the slide waits to be asked for");
+    }
+
+    #[test]
+    fn the_delete_is_asked_for_before_it_is_done() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Modules, W, H, PPD);
+        app.set_modules(Ok(vec![module_row("zygisk", "Zygisk Next", "1.5.3", "Dr-TSNG", true, false)]));
+        tap(&mut app, &f, &i, Action::ModuleDetail(0));
+        tap(&mut app, &f, &i, Action::AskDeleteModule);
+        let frame = app.frame(&f, &i);
+        assert!(frame.hits.iter().any(|h| h.action == Action::Confirm(Confirm::DeleteModule)), "the slide appears once asked");
+        assert_eq!(swipe(&mut app, &f, &i, Confirm::DeleteModule), vec![Effect::DeleteModule { id: "zygisk".into() }], "the slide is what takes it away");
+    }
+
+    #[test]
+    fn a_module_removed_goes_back_to_the_list() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Modules, W, H, PPD);
+        app.set_modules(Ok(vec![module_row("zygisk", "Zygisk Next", "1.5.3", "Dr-TSNG", true, false)]));
+        tap(&mut app, &f, &i, Action::ModuleDetail(0));
+        app.set_modules(Ok(Vec::new()));
+        app.module_removed(Ok(()), 2000);
+        assert_eq!(app.screen(), Screen::Modules, "the page of a module that is gone leaves");
+        assert_eq!(toast(&app), Some("模块已删除"));
+    }
+
+    #[test]
+    fn a_module_that_will_not_go_stays_and_says_why() {
+        let (f, i) = (fonts(), info());
+        let mut app = App::new(Screen::Modules, W, H, PPD);
+        app.set_modules(Ok(vec![module_row("zygisk", "Zygisk Next", "1.5.3", "Dr-TSNG", true, false)]));
+        tap(&mut app, &f, &i, Action::ModuleDetail(0));
+        app.module_removed(Err("remove /data/adb/modules/zygisk: Read-only file system".into()), 2000);
+        assert_eq!(app.screen(), Screen::ModuleDetail, "the page stays on a module still there");
+        let frame = app.frame(&f, &i);
+        assert!(frame.hits.iter().any(|h| h.action == Action::AskDeleteModule), "and can be tried again");
     }
 
     #[test]
