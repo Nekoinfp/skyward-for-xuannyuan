@@ -1,3 +1,7 @@
+> **这是上游 kirklin/skyward 的 README 原文副本，仅供参考。**
+> 它的标题与机型表写的是上游支持的其他机型，**不是本项目**。
+> 本项目是小米 15 Ultra（xuanyuan）的适配版，见 [README.md](README.md)。
+
 ![Skyward Recovery](assets/hero.jpg)
 
 # Skyward for the Xiaomi 15 Pro

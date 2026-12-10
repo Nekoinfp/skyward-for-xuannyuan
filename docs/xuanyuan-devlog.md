@@ -1,4 +1,62 @@
+---
 
+## 2026-12-06 —— beta4：解密被拒的真相，与模块删除
+
+**用户反馈「第一次密码正确，之后正确密码也报错」的定位**：
+代码级追踪了整条链路（UI → Effect::Unlock → decrypt worker → keymint/gatekeeper/weaver → Rejection 映射 → 页面显示），
+发现两个真问题：
+
+1. **解密中重复提交会让整个进程退出**：`Effect::Unlock` 的忙分支写的是 `return Ok(())`，
+   这个 `return` 是从 `run()` 整体返回——不是跳过这条 effect。注释里写的"黑屏重载"就是它。
+   改成 `continue`（与同文件其他忙分支一致）。
+2. **每个解密任务都杀 keymint 重启**，但重启后不重做 sharedsecret 协商：
+   下个任务拿着上次写的凭据去找一个"换了脑子"的服务验证，正确密码也被拒。
+   改成整个运行期只 pin 一次（`PINNED` 静态标志），失败时回退以便下次重试。
+
+**另外三个**：
+- 第二空间密码页残留主空间的失败文案（`Action::UnlockUser` 不清 `unlock_note`）
+- 模块开关假成功（`disable` 文件 NotFound 被当成"本来就没有"）
+- 时区跟随是死代码（`kept_time_zone` 无人调用，且 `persist.sys.timezone` 只在 data 分区的持久化属性里，不在 build 属性里）
+
+**解密页改进**：拒绝原因从 toast（几秒消失）改为**常驻显示在密码框下方**，
+明确区分「密码错误」与「请等待 N 秒」（weaver 的冷却计数）。recovery 日志也记录每次显示的是哪一种。
+
+**模块管理新增删除**：详情页现在有开关 + 删除按钮，删除用文件页同款的滑动确认；
+删除 `/data/adb/modules/<id>` 整个目录，`modules_update` 的待更新副本一并清除。
+
+---
+
+## 2026-12-11 —— beta5：同步上游 0.5.2
+
+**上游检查方式**：`git fetch upstream` 因本地 partial clone 的 pack 损坏失败
+（`8 unresolved deltas`），改用 GitHub API 直接比对。
+
+**上游 0.5.2 的 11 个提交，逐个评估后移植 5 个**：
+
+| 提交 | 内容 | 处置 |
+| --- | --- | --- |
+| `23200f3814` | 滑块按 knob 行程计算 | ✅ 移植 |
+| `ab38ab32f5` | vbmeta 带 rollback index + 分区解除只读 | ✅ 移植 |
+| `2691d140b1` | WLAN 冷启动 EBUSY 重试 + `[libraries]` 段 | ✅ 移植（通用部分） |
+| `56453ebfa4` | Windows `is_absolute` → `has_root` | ⏭ 我们早已如此 |
+| `3c4618d444` 等 4 个 | 宽屏侧边栏、平板布局 | ⏭ 架构不兼容 |
+| `2691d140b1`/`6746987bd1`/`ab38ab32f5` 的机型部分 | haotian/dada/houji 配置 | ⏭ 别的机型 |
+| `c003bd6c84` | preview 平板预览 | ⏭ 开发工具 |
+
+**关键差异**：上游已把 68 万字节的 `app.rs` 拆成 28 个模块，我们仍是单文件——
+所有 UI 重构类提交都无法直接落地。
+
+**移植中的坑**：
+- AVB 头的 rollback index 偏移算错了两次。按写入代码逐字段累计才确认：
+  magic(4) + major(4) + minor(4) + size(8) + aux(8) + algorithm(4) = 32，
+  然后循环写 10 个 u64 = 80，**索引在 112**（不是 240/248）。
+- 验证 rollback index 真的生效：构建日志出现
+  `rollback index 1, from the stock recovery's footer`——原厂 footer 里确实是 1。
+
+**发布策略变化**：不再为每个小批次新建版本号。beta5 被反复更新（模块删除、审计修复、
+上游同步），release 的说明与镜像同步替换。用户要求发包前先征得同意。
+
+---
 ---
 
 ## 2026-12-02 —— beta3：4.0.5.0 适配、模块管理、时区跟随

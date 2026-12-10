@@ -2,14 +2,14 @@
 
 Skyward 是一个用 Rust 写的第三方 recovery。
 
-本项目是 **小米 15 Ultra（xuanyuan）、澎湃 OS 4.0.4.0（OS4.0.4.0.XOACNXM）** 的适配版本。
+本项目是 **小米 15 Ultra（xuanyuan）、澎湃 OS 4.0.5.0（OS4.0.5.0.XOACNXM）** 的适配版本。
 
-- 上游：[kirklin/skyward](https://github.com/kirklin/skyward) 0.3.1
+- 上游：[kirklin/skyward](https://github.com/kirklin/skyward) 0.5.1
 - 本版本：**0.3.1-beta5**
 - 目标机型：Xiaomi 15 Ultra（`25019PNF3C` / `25010PN30C`）
-- 测试系统：OS4.0.4.0.XOACNXM（Android 17 / SDK 37 + vendor SDK 35）
+- 测试系统：OS4.0.5.0.XOACNXM（Android 17）
 
-> ⚠️ **测试版**。已经在一台真机上逐项验证过下面列出的功能，
+> ⚠️ **测试版**。核心功能已在真机上逐项验证，但仍有未覆盖的路径。
 > 刷入前请自己备份原厂 recovery。
 
 ---
@@ -20,29 +20,42 @@ Skyward 是一个用 Rust 写的第三方 recovery。
 
 - **`/data` 完整解密**：输入锁屏 PIN 后，设备加密（DE）与用户加密（CE）都打开——
   `/data/data` 可读、`/sdcard` 可读。这是本适配修好的核心问题。
-- **压缩快照读取**：系统更新后产生的 9 个 lz4 用户态快照，全部挂载成功，
-  六个密钥服务从快照里的分区正常注册。
-- **界面、屏幕、触摸、WLAN**：都可用。
+- **压缩快照读取**：系统更新后产生的 lz4 用户态快照全部挂载成功，
+  密钥服务从快照里的分区正常注册。
+- **界面、屏幕、触摸、WLAN**：都可用。WLAN 冷启动时会等驱动就绪再启用。
 - **解密后查看文件、备份/恢复、终端、挂载管理**等页面功能。
 - **安装**：`adb sideload`、内部存储、U 盘三种来源；可一次选多个 zip/img 依次安装；
   刷单个 `.img` 时可选择只刷指定分区（boot / init_boot / vendor_boot / recovery /
   dtbo / vbmeta）与槽位。
-- **逻辑分区扩容规划**：`skyward lp --plan-grow` 只读地算一遍能不能扩（见下面"已知限制"）。
+- **刷机脚本兼容**：脚本环境按 TWRP 约定提供 `BOOTMODE` / `OUTFD` / `ZIPFILE` 等；
+  安装过程实时显示滚动日志；官改包可用 `getevent` 监听音量键做选择，recovery 不会
+  抢占按键。
+- **模块管理**：高级菜单里查看 `/data/adb/modules` 下的 Magisk 模块，
+  可开关、可删除（滑动确认），有待更新副本时一并清除。
+- **息屏显示（AOD）**：时钟、日期、农历、电量各自独立开关；
+  「单击亮屏」与「双击亮屏」独立开关。
+- **多语言**：15 种可选，按系统 locale 自动识别；简体、繁体、英语为完整翻译，
+  其余 12 种暂以英语显示并在语言页标注。
+- **时区跟随系统**：从 data 分区的持久化属性读取，未手动选择时自动跟随。
+- **逻辑分区扩容规划**：`skyward lp --plan-grow` 只读地算一遍能不能扩（见"已知限制"）。
 
-## 已知限制
+## 已知问题
 
 - **不要在 recovery 里装官方完整包**。在 Skyward（或任何第三方 recovery）里刷官方
   完整 OTA，装完后大概率卡米：安装本身是成功的，但更新包会把 boot 与 vbmeta 刷成
-  原厂，而自 os4 后小米的 bootloader 有自己的签名校验，`disable-verification` 标志
+  原厂，而自 OS4 后小米的 bootloader 有自己的签名校验，`disable-verification` 标志
   绕不过去。装完两个槽都会变成"不可启动"，连 recovery 都进不去，只剩 fastboot。
   **请始终在系统里更新**（设置 → 系统更新）。安装页与系统更新页都已用红字标明这条。
   （如果变砖保数据，请线刷官方完整包）
+- **USB 连接可能断开**：recovery 运行一段时间后 adb 可能掉线（屏幕显示不受影响），
+  拔插数据线或重启 recovery 可恢复。原因仍在排查。
+- **AOD 各开关、安装日志滚动等 UI 细节尚未逐项点验**。
 - **压缩快照的合并**没有开启。`skyward merge --compressed` 会逐分区驱动手机的
-  snapuserd 合并，但实测 9 个分区里只有 1 个（COW 在 super 里那个）能完成，其余停在
-  `snapshot-merge`。退路是可靠的：重启进系统，系统会在一分钟内自己合并完。
+  snapuserd 合并，但实测多数分区停在 `snapshot-merge`。退路是可靠的：重启进系统，
+  系统会自己合并完。
 - **逻辑分区就地扩容做不到**。这台手机的 super 元数据里没有对齐的空闲区（唯一空洞
   1 MB），要扩必须搬 extent，而 `grow` 按设计不移动别人的扇区。OTA 不受影响。
-- **增量更新包与非 A/B 更新包未实现**（前者等上游发布新版本可测，后者这台机器用不上）。
+- **增量更新包与非 A/B 更新包未实现**。
 
 ---
 
@@ -51,8 +64,8 @@ Skyward 是一个用 Rust 写的第三方 recovery。
 手机进入 fastboot 刷入镜像即可。
 
 ```bash
-fastboot flash recovery_a skyward-v0.3.1-beta5-xuanyuan-OS4.0.4.0.XOACNXM.img
-fastboot flash recovery_b skyward-v0.3.1-beta5-xuanyuan-OS4.0.4.0.XOACNXM.img
+fastboot flash recovery_a skyward-v0.3.1-beta5-xuanyuan-OS4.0.5.0.XOACNXM.img
+fastboot flash recovery_b skyward-v0.3.1-beta5-xuanyuan-OS4.0.5.0.XOACNXM.img
 fastboot reboot recovery
 ```
 
@@ -61,8 +74,8 @@ fastboot reboot recovery
 校验（可选）：
 
 ```bash
-sha256sum skyward-v0.3.1-beta5-xuanyuan-OS4.0.4.0.XOACNXM.img
-# 84bf36e7d2431034035948faf5d0243f9ce150d596a2d3dbd7f670f8ae22000c
+sha256sum skyward-v0.3.1-beta5-xuanyuan-OS4.0.5.0.XOACNXM.img
+# 30eba44d5bae8a817b05bf9364891fd1fcba81ea4bffd31ebcd93249771e6c17
 ```
 
 ---
