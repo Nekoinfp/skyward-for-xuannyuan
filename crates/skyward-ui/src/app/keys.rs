@@ -2,6 +2,9 @@
 
 use super::*;
 
+/// How far one press of a volume key scrolls an install's log.
+const LOG_SCROLL: f32 = 120.0;
+
 impl App {
     /// Which pane currently receives hardware-key navigation.
     pub(super) fn focus_pane(&self) -> Pane {
@@ -162,6 +165,14 @@ impl App {
     /// down the page or up it, or moves a slider that takes the keys, the
     /// strength slider tapping the motor as strongly as it was moved to.
     pub(super) fn volume(&mut self, down: bool, now: u64) -> Vec<Effect> {
+        // A script's log is read by scrolling it, and a script that asks for
+        // a key press of its own gets the hardware key either way: what the
+        // recovery does with it here is scroll, and nothing else.
+        if matches!(self.state.install, Install::Scripting { running: true, .. } | Install::Updating { .. } | Install::Flashing { .. }) {
+            let by = if down { -LOG_SCROLL } else { LOG_SCROLL };
+            self.install_log_scroll(by);
+            return Vec::new();
+        }
         let pane = self.focus_pane();
         if self.pane_frame(pane).is_none() {
             return Vec::new();
@@ -197,6 +208,17 @@ impl App {
             }
         }
         Vec::new()
+    }
+
+    /// Scroll the install page's log by `by`, leaving every other control
+    /// alone: while a script runs, the volume keys are the log's, since a
+    /// script that shows a hundred lines is read by scrolling them.
+    fn install_log_scroll(&mut self, by: f32) {
+        self.fling = None;
+        let max = self.max_scroll();
+        let top = self.top_mut();
+        top.1 = (top.1 + by).clamp(0.0, max);
+        self.dirty = true;
     }
 
     /// Move the light to the next control down `pane`, or up it. A control
