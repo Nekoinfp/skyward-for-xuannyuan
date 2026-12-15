@@ -810,11 +810,24 @@ mod tests {
         press(&mut app, Key::Power, 0);
         let choice = |action: Action| Some(Stop::Hit(action));
         assert_eq!(lit(&mut app, &f, &i), choice(Action::TickEntries));
-        for stop in [choice(Action::NewFolder), choice(Action::NewFile), Some(Stop::Back), choice(Action::TickEntries)] {
+        for stop in [
+            choice(Action::NewFolder),
+            choice(Action::NewFile),
+            choice(Action::CycleSort),
+            choice(Action::ReverseSort),
+            Some(Stop::Back),
+            choice(Action::TickEntries),
+        ] {
             press(&mut app, Key::VolumeDown, 0);
             assert_eq!(lit(&mut app, &f, &i), stop, "down the list, to the `<`, and round");
         }
-        for stop in [Some(Stop::Back), choice(Action::NewFile), choice(Action::NewFolder)] {
+        for stop in [
+            Some(Stop::Back),
+            choice(Action::ReverseSort),
+            choice(Action::CycleSort),
+            choice(Action::NewFile),
+            choice(Action::NewFolder),
+        ] {
             press(&mut app, Key::VolumeUp, 0);
             assert_eq!(lit(&mut app, &f, &i), stop, "and back up the same way");
         }

@@ -1167,6 +1167,12 @@ new_folder = "Новая папка"
 new_folder_note = "Имя не может содержать «/». Нажмите «Готово», чтобы создать папку."
 new_file = "Новый файл"
 new_file_note = "Имя не может содержать «/». Нажмите «Готово», чтобы создать и открыть файл."
+sort_by = "Sort by {order}"
+the_other_way_up = "The other way up"
+sort_name = "name"
+sort_size = "size"
+sort_modified = "the time it was changed"
+sort_kind = "what it is"
 
 [editor]
 cut = "Вырезать"

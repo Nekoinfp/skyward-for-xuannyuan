@@ -1134,6 +1134,12 @@ new_folder = "新建文件夹"
 new_folder_note = "名称不能包含\"/\"。点击「完成」新建文件夹。"
 new_file = "新建文件"
 new_file_note = "名称不能包含\"/\"。点击「完成」新建并打开文件。"
+sort_by = "按{order}排序"
+the_other_way_up = "反向排列"
+sort_name = "名称"
+sort_size = "大小"
+sort_modified = "修改时间"
+sort_kind = "类型"
 
 [editor]
 cut = "剪切"

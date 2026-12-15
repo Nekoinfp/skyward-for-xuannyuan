@@ -293,6 +293,10 @@ pub enum Action {
     Slider(Slider),
     /// Mount or unmount the mount page's partition at this index.
     MountToggle(usize),
+    /// Show the file manager's entries in the next order the page offers.
+    CycleSort,
+    /// Show them the other way up.
+    ReverseSort,
     /// Turn the module at this place in the list on or off.
     ModuleToggle(usize),
     /// Show what the module at this place in the list says of itself.

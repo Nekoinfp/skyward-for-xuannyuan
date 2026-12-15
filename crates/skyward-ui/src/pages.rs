@@ -2,8 +2,9 @@ use crate::app::{
     Action, BackupAt, BackupEnd, BackupField, BackupJob, Check, ClashChoice, Confirm, Damage, Data, Dock, DownloadEnd, EraseStop, Field, FileKind,
     FileOp, FileTask, Fold, Folder, Frame, FsAction, FsChoice, FsRow, Have, HeroArt, Hit, Install, JobEnd, Keep, Keys, LeftOut, LeftOutWhy, Log,
     Menu, Missing, Part, Pick, Place, Region, Rows,
-    Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
-    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LOGS, MEDIA_PART, SCREEN_OFF, TARGETS, TIME_ZONES, UTC, WIPES, installs, listed, slider_place, starting,
+    Screen, SkywardCheck, SkywardEnd, SkywardJob, SkywardStage, Slider, SortKey, Source, State, Switch, SystemsWork, Target, UsbDrive, UsbLink, Wipe,
+    ADDABLE, BACKUP_PARTS, DATA_PART, DATA_PARTITION, DOWNLOADS, FASTBOOT_CHOICES, LOGS, MEDIA_PART, SCREEN_OFF, SORT_KEYS, TARGETS, TIME_ZONES, UTC,
+    WIPES, installs, listed, slider_place, starting,
 };
 use crate::canvas::Canvas;
 use crate::color::Rgba;
@@ -3370,18 +3371,34 @@ pub fn new_file(cx: &Ctx) -> Frame {
 pub fn folder_menu(t: &Theme, f: &Fonts, s: &State) -> Menu {
     let l = s.lang;
     let items = s.folder_menu_items();
-    let names: Vec<&str> = items
+    let names: Vec<String> = items
         .iter()
         .map(|item| match item {
-            Action::TickEntries => l.pick(texts::files::TICK),
-            Action::NewFolder => l.pick(texts::files::NEW_FOLDER),
-            Action::NewFile => l.pick(texts::files::NEW_FILE),
+            Action::TickEntries => l.pick(texts::files::TICK).to_string(),
+            Action::NewFolder => l.pick(texts::files::NEW_FOLDER).to_string(),
+            Action::NewFile => l.pick(texts::files::NEW_FILE).to_string(),
+            Action::CycleSort => texts::files::sort_by(l, next_order(s)),
+            Action::ReverseSort => l.pick(texts::files::THE_OTHER_WAY_UP).to_string(),
             other => unreachable!("{other:?} is not in the folder's list"),
         })
         .collect();
     let held = items.iter().position(|item| s.held.contains(item));
-    let (canvas, at, rects) = widgets::button_menu(t, f, 1, &names, held);
+    let shown: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (canvas, at, rects) = widgets::button_menu(t, f, 1, &shown, held);
     Menu { canvas, at, hits: hits(&rects, &items) }
+}
+
+/// What the order the file page would take next is called, for the menu that
+/// offers it.
+fn next_order(s: &State) -> &'static str {
+    let at = SORT_KEYS.iter().position(|key| *key == s.sort).unwrap_or(0);
+    let l = s.lang;
+    match SORT_KEYS[(at + 1) % SORT_KEYS.len()] {
+        SortKey::Name => l.pick(texts::files::SORT_NAME),
+        SortKey::Size => l.pick(texts::files::SORT_SIZE),
+        SortKey::Modified => l.pick(texts::files::SORT_MODIFIED),
+        SortKey::Kind => l.pick(texts::files::SORT_KIND),
+    }
 }
 
 /// The folder entries go to already holds the names of some: which, and

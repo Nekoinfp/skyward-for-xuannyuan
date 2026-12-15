@@ -265,6 +265,10 @@ pub struct State {
     /// How fast data went over the network joined in the last second.
     pub traffic: Traffic,
 
+    /// The order the file manager shows its entries in, and whether it is
+    /// the other way up.
+    pub sort: SortKey,
+    pub descending: bool,
     /// The modules the data partition keeps, or why they cannot be read.
     pub modules: Result<Vec<ModuleRow>, String>,
     /// The module the detail page shows, by its place in the list.
@@ -279,6 +283,8 @@ pub struct State {
 impl Default for State {
     fn default() -> Self {
         State {
+            sort: SortKey::default(),
+            descending: false,
             modules: Ok(Vec::new()),
             selected_module: 0,
             asking_delete_module: false,
@@ -541,7 +547,9 @@ impl State {
     pub fn folder_menu_items(&self) -> Vec<Action> {
         let listed = self.files.entries.as_ref().is_ok_and(|entries| !entries.is_empty());
         let tick = (listed && self.clip.is_none()).then_some(Action::TickEntries);
-        tick.into_iter().chain([Action::NewFolder, Action::NewFile]).collect()
+        tick.into_iter()
+            .chain([Action::NewFolder, Action::NewFile, Action::CycleSort, Action::ReverseSort])
+            .collect()
     }
 
     /// What the list open under the editor's round button offers, from

@@ -1145,6 +1145,12 @@ new_folder = "Thư mục mới"
 new_folder_note = "Tên không được chứa “/”. Nhấn Xong để tạo thư mục."
 new_file = "Tệp mới"
 new_file_note = "Tên không được chứa “/”. Nhấn Xong để tạo tệp và mở tệp."
+sort_by = "Sort by {order}"
+the_other_way_up = "The other way up"
+sort_name = "name"
+sort_size = "size"
+sort_modified = "the time it was changed"
+sort_kind = "what it is"
 
 [editor]
 cut = "Cắt"

@@ -1156,6 +1156,12 @@ new_folder = "Nova pasta"
 new_folder_note = "O nome não pode conter “/”. Toque em “Concluir” para criar a pasta."
 new_file = "Novo arquivo"
 new_file_note = "O nome não pode conter “/”. Toque em “Concluir” para criar o arquivo e abri-lo."
+sort_by = "Sort by {order}"
+the_other_way_up = "The other way up"
+sort_name = "name"
+sort_size = "size"
+sort_modified = "the time it was changed"
+sort_kind = "what it is"
 
 [editor]
 cut = "Recortar"

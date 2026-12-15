@@ -146,6 +146,26 @@ pub struct FileRow {
     pub gid: u32,
 }
 
+/// The order a folder's entries are shown in. Each breaks ties by name,
+/// ignoring case, so two entries that the order cannot tell apart still come
+/// out in the same place every time.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SortKey {
+    /// By name, ignoring case.
+    #[default]
+    Name,
+    /// Most recently changed first, so what was just written is at the top.
+    Modified,
+    /// By kind: folders, then files grouped by what they are - an image, a
+    /// package, a text file, anything else - each group ordered by name.
+    Kind,
+    /// By bytes, largest first unless the page's direction says otherwise.
+    Size,
+}
+
+/// The orders the file page offers, in the order it cycles them.
+pub const SORT_KEYS: [SortKey; 4] = [SortKey::Name, SortKey::Size, SortKey::Modified, SortKey::Kind];
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum FileKind {
     /// A folder, and how many entries it holds when it can be read.
@@ -814,7 +834,10 @@ mod tests {
         assert_eq!(fr.button.map(|b| b.1), Some(Action::TerminalHere));
         assert!(fr.dock.is_none() && fr.menu.is_none());
         assert!(tap(&mut app, &f, &i, Action::OpenFolderMenu).is_empty());
-        assert_eq!(offered(&mut app, &f, &i), [Action::TickEntries, Action::NewFolder, Action::NewFile]);
+        assert_eq!(
+            offered(&mut app, &f, &i),
+            [Action::TickEntries, Action::NewFolder, Action::NewFile, Action::CycleSort, Action::ReverseSort]
+        );
         assert!(tap(&mut app, &f, &i, Action::TickEntries).is_empty());
         assert!(!app.state.folder_menu, "the list closes as its choice is taken");
         assert_eq!(ticked(&app), [""; 0], "none is ticked to begin with");
@@ -859,12 +882,20 @@ mod tests {
         app.state.clip = Some(Clip { op: FileOp::Copy, paths: vec!["/tmp/a".into()] });
         app.refresh();
         tap(&mut app, &f, &i, Action::OpenFolderMenu);
-        assert_eq!(offered(&mut app, &f, &i), [Action::NewFolder, Action::NewFile], "the bar at the bottom is the paste bar's");
+        assert_eq!(
+            offered(&mut app, &f, &i),
+            [Action::NewFolder, Action::NewFile, Action::CycleSort, Action::ReverseSort],
+            "the bar at the bottom is the paste bar's"
+        );
         app.key(Key::Back, 0);
         app.state.clip = None;
         app.set_files("/sdcard/DCIM".into(), Ok(Vec::new()), LISTED);
         tap(&mut app, &f, &i, Action::OpenFolderMenu);
-        assert_eq!(offered(&mut app, &f, &i), [Action::NewFolder, Action::NewFile], "nothing to tick");
+        assert_eq!(
+            offered(&mut app, &f, &i),
+            [Action::NewFolder, Action::NewFile, Action::CycleSort, Action::ReverseSort],
+            "nothing to tick"
+        );
         app.key(Key::Back, 0);
         app.set_files("/sdcard/DCIM".into(), Err("Permission denied (os error 13)".into()), LISTED);
         assert_eq!(app.frame(&f, &i).second, None, "and nothing is done in a folder that could not be read");

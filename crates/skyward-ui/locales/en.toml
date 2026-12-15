@@ -1323,6 +1323,12 @@ new_file = "New file"
 # Under the field the new file's name is typed in. Made, the file opens
 # in the text editor.
 new_file_note = "A name can't hold “/”. Tap Done to make the file and open it."
+sort_by = "Sort by {order}"
+the_other_way_up = "The other way up"
+sort_name = "name"
+sort_size = "size"
+sort_modified = "the time it was changed"
+sort_kind = "what it is"
 
 # The text editor. What can be done with the text selected, or at the
 # cursor, offered beside it.

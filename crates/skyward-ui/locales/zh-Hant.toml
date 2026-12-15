@@ -1134,6 +1134,12 @@ new_folder = "新增資料夾"
 new_folder_note = "名稱不能包含「/」。點選「完成」新增資料夾。"
 new_file = "新增檔案"
 new_file_note = "名稱不能包含「/」。點選「完成」新增並開啟檔案。"
+sort_by = "按{order}排序"
+the_other_way_up = "反向排列"
+sort_name = "名稱"
+sort_size = "大小"
+sort_modified = "修改時間"
+sort_kind = "類型"
 
 [editor]
 cut = "剪下"

@@ -1134,6 +1134,12 @@ new_folder = "Folder baru"
 new_folder_note = "Nama tidak boleh berisi “/”. Ketuk Selesai untuk membuat folder."
 new_file = "File baru"
 new_file_note = "Nama tidak boleh berisi “/”. Ketuk Selesai untuk membuat file dan membukanya."
+sort_by = "Sort by {order}"
+the_other_way_up = "The other way up"
+sort_name = "name"
+sort_size = "size"
+sort_modified = "the time it was changed"
+sort_kind = "what it is"
 
 [editor]
 cut = "Potong"

@@ -108,6 +108,17 @@ impl App {
                 let base = row.base.clone();
                 return vec![if row.mounted { Effect::Unmount(base) } else { Effect::Mount(base) }];
             }
+            Action::CycleSort => {
+                let at = SORT_KEYS.iter().position(|key| *key == self.state.sort).unwrap_or(0);
+                self.state.sort = SORT_KEYS[(at + 1) % SORT_KEYS.len()];
+                self.refresh();
+                return vec![Effect::ReadDir(self.state.files.path.clone())];
+            }
+            Action::ReverseSort => {
+                self.state.descending = !self.state.descending;
+                self.refresh();
+                return vec![Effect::ReadDir(self.state.files.path.clone())];
+            }
             Action::ModuleToggle(i) => {
                 if self.state.module_failure.take().is_some() {
                     self.refresh();

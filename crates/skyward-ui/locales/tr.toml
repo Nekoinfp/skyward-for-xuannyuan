@@ -1145,6 +1145,12 @@ new_folder = "Yeni klasör"
 new_folder_note = "Ad “/” içeremez. Klasörü oluşturmak için Bitti'ye dokunun."
 new_file = "Yeni dosya"
 new_file_note = "Ad “/” içeremez. Dosyayı oluşturup açmak için Bitti'ye dokunun."
+sort_by = "Sort by {order}"
+the_other_way_up = "The other way up"
+sort_name = "name"
+sort_size = "size"
+sort_modified = "the time it was changed"
+sort_kind = "what it is"
 
 [editor]
 cut = "Kes"

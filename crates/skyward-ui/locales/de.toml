@@ -1145,6 +1145,12 @@ new_folder = "Neuer Ordner"
 new_folder_note = "Ein Name darf kein „/“ enthalten. Tippe zum Erstellen auf „Fertig“."
 new_file = "Neue Datei"
 new_file_note = "Ein Name darf kein „/“ enthalten. Tippe zum Erstellen und Öffnen auf „Fertig“."
+sort_by = "Sort by {order}"
+the_other_way_up = "The other way up"
+sort_name = "name"
+sort_size = "size"
+sort_modified = "the time it was changed"
+sort_kind = "what it is"
 
 [editor]
 cut = "Ausschneiden"

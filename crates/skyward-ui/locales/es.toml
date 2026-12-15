@@ -1156,6 +1156,12 @@ new_folder = "Nueva carpeta"
 new_folder_note = "Un nombre no puede contener “/”. Toca Listo para crear la carpeta."
 new_file = "Nuevo archivo"
 new_file_note = "Un nombre no puede contener “/”. Toca Listo para crear el archivo y abrirlo."
+sort_by = "Sort by {order}"
+the_other_way_up = "The other way up"
+sort_name = "name"
+sort_size = "size"
+sort_modified = "the time it was changed"
+sort_kind = "what it is"
 
 [editor]
 cut = "Cortar"

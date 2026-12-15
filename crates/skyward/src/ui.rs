@@ -1092,7 +1092,11 @@ fn read_folder(path: &Path) -> Result<Vec<FileRow>> {
         let name = full.file_name().with_context(|| format!("{} has no name", full.display()))?.to_string_lossy().into_owned();
         rows.push(FileRow { name, kind, size: meta.len(), modified: meta.mtime(), mode: meta.mode(), uid: meta.uid(), gid: meta.gid() });
     }
-    rows.sort_by_key(|r| (!matches!(r.kind, FileKind::Folder { .. } | FileKind::Link { folder: true, .. }), r.name.to_lowercase()));
+    // The order the page asks for, and the way up it asks for it.
+    skyward_ui::sort::sort(&mut rows, app.state.sort);
+    if app.state.descending {
+        skyward_ui::sort::reverse(&mut rows, app.state.sort);
+    }
     Ok(rows)
 }
 
