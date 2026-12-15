@@ -752,6 +752,12 @@ const BUILD_VERSION: [&str; 3] = ["ro.build.version.release", "ro.build.version.
 /// Set each of [`BUILD_VERSION`] to the installed system's value. An earlier
 /// run of the recovery service may have set it already, and init sets such
 /// a property only once.
+///
+/// Setting them is not enough on its own: the secure world is told them when
+/// the key service starts, and a key made under the installed system is
+/// refused until it is told them again. The service is therefore started
+/// again, which is what `environment::pin` does, and what Android's own
+/// recovery does before it opens the data partition.
 #[cfg(target_os = "android")]
 fn adopt_installed_version(props: &std::collections::HashMap<String, String>) -> Result<()> {
     for name in BUILD_VERSION {
@@ -760,6 +766,17 @@ fn adopt_installed_version(props: &std::collections::HashMap<String, String>) ->
             skyward_sys::set_prop(name, value)?;
         }
         skyward_sys::kmsg(&format!("{name} is the installed system's {value}"))?;
+    }
+    // The service that reads them starts again here. A phone whose secure
+    // world does not need it is not harmed: the restart is what makes it
+    // read the values, and a service already reading them comes back the
+    // same.
+    if let Err(e) = skyward_crypto::environment::pin() {
+        // Decryption is the only thing this is for, and the pages say what
+        // went wrong when it does; the run goes on either way, since a
+        // phone whose keys need no restart would otherwise be stopped for
+        // nothing.
+        let _ = skyward_sys::kmsg(&format!("the key service is not restarted: {e:#}"));
     }
     Ok(())
 }

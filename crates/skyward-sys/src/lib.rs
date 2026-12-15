@@ -9,6 +9,7 @@ pub mod bcb;
 pub mod clock;
 pub mod control;
 pub mod cpu;
+pub mod fds;
 #[cfg(target_os = "android")]
 pub mod sleep;
 #[cfg(target_os = "android")]
@@ -331,6 +332,27 @@ fn without_levels(log: &str) -> String {
             out
         },
     )
+}
+
+/// The process running the program at `path`, found by the executable behind
+/// /proc: the recovery's own supervisor waits on what it starts by this, and
+/// the key service is restarted and waited for by it.
+///
+/// This reads /proc on any system, so it is tried on the computer as well as
+/// on the phone.
+pub fn running(path: &str) -> Option<u32> {
+    let wanted = Path::new(path);
+    // This process is never the program being looked for, whatever /proc
+    // says: the search matches on a link the kernel rewrites as a process
+    // execs, and answering with this one would have the caller signal itself.
+    let me = std::process::id();
+    std::fs::read_dir("/proc").ok()?.flatten().find_map(|entry| {
+        let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
+        if pid == me {
+            return None;
+        }
+        (std::fs::read_link(entry.path().join("exe")).ok()? == wanted).then_some(pid)
+    })
 }
 
 #[cfg(test)]

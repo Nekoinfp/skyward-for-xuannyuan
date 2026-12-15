@@ -246,15 +246,7 @@ fn make_socket(socket: &Socket, uid: libc::uid_t, gid: libc::gid_t) -> Result<Ow
         let size = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
         done(unsafe { libc::setsockopt(fd.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PASSCRED, (&on as *const libc::c_int).cast(), size) }, "have each peer's credentials come over")?;
     }
-    let mut address: libc::sockaddr_un = unsafe { std::mem::zeroed() };
-    address.sun_family = libc::AF_UNIX as libc::sa_family_t;
-    let name = path.as_os_str().as_bytes();
-    // The name ends in a zero byte, which the address is already full of.
-    ensure!(name.len() < address.sun_path.len(), "{} is too long a name for a socket", path.display());
-    for (to, from) in address.sun_path.iter_mut().zip(name) {
-        *to = *from as libc::c_char;
-    }
-    let size = std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t;
+    let (address, size) = skyward_sys::fds::socket_address(path);
     done(unsafe { libc::bind(fd.as_raw_fd(), (&address as *const libc::sockaddr_un).cast(), size) }, "bind")?;
     std::os::unix::fs::lchown(&path, Some(uid), Some(gid)).with_context(|| format!("give the socket {} to {uid}:{gid}", path.display()))?;
     fs::set_permissions(&path, fs::Permissions::from_mode(socket.mode)).with_context(|| format!("give the socket {} the mode {:o}", path.display(), socket.mode))?;
@@ -472,11 +464,7 @@ fn command(s: &Service, who: &Credentials, given: &Given, handed: &[(String, Own
     // run they have to stay open through the exec.
     unsafe {
         cmd.pre_exec(move || {
-            for socket in &sockets {
-                if libc::fcntl(*socket, libc::F_SETFD, 0) != 0 {
-                    return Err(io::Error::last_os_error());
-                }
-            }
+            skyward_sys::fds::hand_over(&sockets)?;
             who.take_on()
         })
     };

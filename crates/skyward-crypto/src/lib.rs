@@ -1,4 +1,5 @@
 pub mod encryption;
+pub mod environment;
 pub mod fscrypt;
 pub mod gatekeeper;
 pub mod keystore;
