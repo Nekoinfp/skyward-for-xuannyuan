@@ -8,6 +8,8 @@ use skyward_vab::SnapshotState;
 use std::path::{Path, PathBuf};
 
 #[cfg(target_os = "android")]
+mod art;
+#[cfg(target_os = "android")]
 mod backup;
 #[cfg(target_os = "android")]
 mod decrypt;
@@ -20,6 +22,8 @@ mod input;
 #[cfg(target_os = "android")]
 mod keys;
 #[cfg(target_os = "android")]
+mod libraries;
+#[cfg(target_os = "android")]
 mod merge;
 #[cfg(target_os = "android")]
 mod partwork;
@@ -29,6 +33,8 @@ mod pty;
 mod readings;
 #[cfg(target_os = "android")]
 mod relabel;
+#[cfg(any(target_os = "android", test))]
+mod remembered;
 #[cfg(any(target_os = "android", test))]
 mod reset;
 #[cfg(target_os = "android")]
