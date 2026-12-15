@@ -23,6 +23,17 @@ pub enum Target {
     /// kernel writes the changes into `base` as it goes. `overflow` has the
     /// kernel say when `cow` runs out, where its target can.
     Snapshot { sectors: u64, base: (u32, u32), cow: (u32, u32), merge: bool, overflow: bool },
+    /// `sectors` sectors of a device whose blocks are asked of a program
+    /// running in the recovery, which `name` is the instance of: the kernel
+    /// sends it a request for each block it needs, and that program answers
+    /// with the blocks. This is how a compressed snapshot is read, the
+    /// phone's `snapuserd` being that program. `partitions` is how many
+    /// instances of it one device serves, which the kernel names in the
+    /// message it sends.
+    DmUser { sectors: u64, name: String, partitions: u32 },
+    /// A target given by its kind and its parameters as the kernel takes
+    /// them, for the ones this module has no shape of its own for.
+    Raw { sectors: u64, kind: String, params: String },
 }
 
 /// The chunk an update's snapshots keep their changes in, in sectors.
@@ -34,17 +45,21 @@ impl Target {
             Target::Linear { sectors, .. }
             | Target::Zero { sectors }
             | Target::DefaultKey { sectors, .. }
-            | Target::Snapshot { sectors, .. } => *sectors,
+            | Target::Snapshot { sectors, .. }
+            | Target::DmUser { sectors, .. }
+            | Target::Raw { sectors, .. } => *sectors,
         }
     }
 
-    fn kind(&self) -> &'static str {
+    fn kind(&self) -> &str {
         match self {
             Target::Linear { .. } => "linear",
             Target::Zero { .. } => "zero",
             Target::DefaultKey { .. } => "default-key",
             Target::Snapshot { merge: false, .. } => "snapshot",
             Target::Snapshot { merge: true, .. } => "snapshot-merge",
+            Target::DmUser { .. } => "user",
+            Target::Raw { kind, .. } => kind,
         }
     }
 
@@ -63,6 +78,11 @@ impl Target {
                 let mode = if *overflow { "PO" } else { "P" };
                 format!("{bmaj}:{bmin} {cmaj}:{cmin} {mode} {SNAPSHOT_CHUNK}")
             }
+            // The kernel's "user" target takes the instance's name and how
+            // many of them the device serves; the program behind it is
+            // reached through a control device of its own.
+            Target::DmUser { name, partitions, .. } => format!("{name} {partitions}"),
+            Target::Raw { params, .. } => params.clone(),
         }
     }
 }
