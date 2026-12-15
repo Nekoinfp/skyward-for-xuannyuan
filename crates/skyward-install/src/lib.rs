@@ -18,6 +18,8 @@ pub mod upgrade;
 pub mod wipe;
 
 #[cfg(target_os = "android")]
+mod engine;
+#[cfg(target_os = "android")]
 mod ffs;
 #[cfg(target_os = "android")]
 mod run;

@@ -28,7 +28,7 @@ use std::os::unix::fs::{symlink, PermissionsExt};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -718,8 +718,15 @@ fn apply<S>(ctx: &Context, mount: &Mount<S>, update: &Update) -> Result<i32> {
 
     let (tx, rx) = mpsc::channel();
     let status_tx = tx.clone();
+    // The readers can be let go. A helper the engine starts inherits these
+    // pipes and may outlive it - snapuserd, which serves the snapshots the
+    // phone is running from - so a reader waiting on one in the kernel would
+    // be stranded for as long as the phone runs.
+    let stop = Arc::new(AtomicBool::new(false));
+    let stop_status = Arc::clone(&stop);
+    let stop_logged = Arc::clone(&stop);
     let status = thread::spawn(move || {
-        lines(File::from(status_read), |line| {
+        crate::engine::engine_lines(File::from(status_read), &stop_status, |line| {
             if let Some(s) = ota::status(line) {
                 let _ = status_tx.send(Line::Status(s));
             }
@@ -727,7 +734,7 @@ fn apply<S>(ctx: &Context, mount: &Mount<S>, update: &Update) -> Result<i32> {
         })
     });
     let logged = thread::spawn(move || {
-        lines(stderr, |line| {
+        crate::engine::engine_lines(stderr, &stop_logged, |line| {
             if let Some(l) = ota::log(line) {
                 let _ = tx.send(Line::Log(l));
             }
@@ -740,16 +747,13 @@ fn apply<S>(ctx: &Context, mount: &Mount<S>, update: &Update) -> Result<i32> {
     ctx.send(Event::Progress(stage.clone()));
     let mut told = Instant::now();
     let (mut partitions, mut verifying, mut finishing, mut error) = (0, None, false, None);
-    loop {
-        match rx.recv_timeout(PROGRESS_EVERY) {
-            Ok(Line::Status(Status::Step(step))) => finishing = step == 2,
-            Ok(Line::Status(Status::Error(code))) => error = Some(code),
-            Ok(Line::Log(Log::Partition(_))) => partitions += 1,
-            Ok(Line::Log(Log::Overwriting)) => ctx.send(Event::Overwriting),
-            Ok(Line::Log(Log::Hashing { index, partition })) => verifying = Some((index, partition)),
-            Err(RecvTimeoutError::Timeout) => {}
-            // Both outputs closed: the program has ended.
-            Err(RecvTimeoutError::Disconnected) => break,
+    let mut receive = |line: Line| {
+        match line {
+            Line::Status(Status::Step(step)) => finishing = step == 2,
+            Line::Status(Status::Error(code)) => error = Some(code),
+            Line::Log(Log::Partition(_)) => partitions += 1,
+            Line::Log(Log::Overwriting) => ctx.send(Event::Overwriting),
+            Line::Log(Log::Hashing { index, partition }) => verifying = Some((index, partition)),
         }
         let now = if finishing {
             Stage::Finishing
@@ -764,10 +768,21 @@ fn apply<S>(ctx: &Context, mount: &Mount<S>, update: &Update) -> Result<i32> {
             ctx.send(Event::Progress(stage.clone()));
             told = Instant::now();
         }
-    }
-    let ended = child.wait().context("wait for update_engine")?;
+    };
+    // The engine's own exit is what the wait is for: a helper it started can
+    // keep these pipes open after it is gone, and one of them serves the
+    // snapshots the phone is running from, so it is not ended to close them.
+    let ended = crate::engine::wait_engine(&mut child, &rx, &mut receive);
+    // Reading stops here; what is already in the pipes is handed over below,
+    // and a helper still holding one is left alone.
+    stop.store(true, Ordering::Relaxed);
     status.join().expect("the status reader does not panic").context("read update_engine's status")?;
     logged.join().expect("the log reader does not panic").context("read update_engine's log")?;
+    for line in rx.try_iter() {
+        receive(line);
+    }
+    let ended = ended.context("wait for update_engine")?;
+    let _ = skyward_sys::kmsg(&format!("install: update_engine ended with {ended}, having reported {error:?}"));
     match (ended.code(), error) {
         (_, Some(code)) => Ok(code),
         (Some(code), None) => Ok(code),
