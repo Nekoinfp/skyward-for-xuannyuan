@@ -177,6 +177,21 @@ pub enum FileKind {
     Special,
 }
 
+/// An entry a search of a folder found: the folder it is in, and the entry
+/// as that folder lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Found {
+    /// The folder the entry is in.
+    pub folder: String,
+    /// The entry, named as it is in that folder.
+    pub entry: FileRow,
+}
+
+/// The folder an entry a search found is in, and its name, as one path.
+pub fn found_path(found: &Found) -> String {
+    std::path::Path::new(&found.folder).join(&found.entry.name).to_string_lossy().into_owned()
+}
+
 /// A folder as a list of its entries shows it: where it is, what is in it
 /// as the runtime read it or why it could not, and when it was read, in
 /// Unix seconds: dates in the list are told against that day.
