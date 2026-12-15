@@ -148,13 +148,17 @@ pub struct Layout {
     pub sparse: bool,
     /// What is written, in the partition's order.
     runs: Vec<Run>,
+    /// Each checksum the image carries, with the byte of the image it is
+    /// taken over: Android's format writes one after a stretch of chunks,
+    /// and it is of everything the image has laid down up to there.
+    sums: Vec<(u64, u32)>,
 }
 
 impl Layout {
     /// A file of `len` bytes that goes in as it is.
     pub fn whole(len: u64) -> Layout {
         let runs = if len == 0 { Vec::new() } else { vec![Run { at: 0, len, source: Source::File(0) }] };
-        Layout { size: len, sparse: false, runs }
+        Layout { size: len, sparse: false, runs, sums: Vec::new() }
     }
 
     /// How `file`, of `len` bytes, lays its image out: by its chunks where
@@ -174,6 +178,7 @@ impl Layout {
         let size = header.total_size();
         let (mut at, mut from) = (0u64, start.len() as u64);
         let mut runs = Vec::new();
+        let mut sums = Vec::new();
         for k in 0..header.chunks {
             let mut raw = [0u8; CHUNK_HEADER_BYTES_LEN];
             file.read_exact(&mut raw).with_context(|| format!("read the header of chunk {k} at {from}"))?;
@@ -202,9 +207,14 @@ impl Layout {
                     chunk.out_size(&header)
                 }
                 // A checksum of what came before it, which takes no room in
-                // the image.
+                // the image. It is kept and checked against the image as it is
+                // laid down: a sparse image damaged in transfer otherwise
+                // writes into a partition and reports success.
                 ChunkType::Crc32 => {
                     ensure!(data == 4, "chunk {k} is a checksum of {data} bytes, and one takes 4");
+                    let mut said = [0u8; 4];
+                    file.read_exact(&mut said).with_context(|| format!("read the checksum of chunk {k}"))?;
+                    sums.push((at, u32::from_le_bytes(said)));
                     0
                 }
             };
@@ -214,7 +224,7 @@ impl Layout {
         }
         ensure!(at == size, "the chunks make up {at} bytes of an image of {size}");
         runs.retain(|run| run.len != 0);
-        Ok(Layout { size, sparse: true, runs })
+        Ok(Layout { size, sparse: true, runs, sums })
     }
 }
 
@@ -629,6 +639,14 @@ pub fn write<R: Read + Seek>(image: &mut R, layout: &Layout, devices: &[PathBuf]
     let mut buf = vec![0u8; CHUNK];
     let mut written = Sha256::new();
     let mut done = 0;
+    // Android's sparse format may carry a CRC32 of everything before it. It
+    // is taken over the image as it is laid down, so a chunk damaged in
+    // transfer is caught here rather than written into the partition: the
+    // read-back below compares what was written against what was written,
+    // which is the same damage twice.
+    let mut crc = crc32fast::Hasher::new();
+    let mut laid = 0u64;
+    let mut sums = layout.sums.iter().peekable();
     for run in &runs {
         match run.source {
             Source::File(from) => {
@@ -648,6 +666,17 @@ pub fn write<R: Read + Seek>(image: &mut R, layout: &Layout, devices: &[PathBuf]
                 image.read_exact(&mut buf[..n]).context("read the image")?;
             }
             written.update(&buf[..n]);
+            crc.update(&buf[..n]);
+            laid += n as u64;
+            // Every checksum the image names at or before this byte is
+            // compared now, against the image as it stands.
+            while let Some((at, said)) = sums.next_if(|(at, _)| *at <= laid) {
+                ensure!(
+                    crc.clone().finalize() == *said,
+                    "the image's own checksum at {at} is {said:#010x}, and what it brings is {:#010x}: the file is damaged",
+                    crc.clone().finalize()
+                );
+            }
             for (path, f, _) in &mut outs {
                 f.write_all(&buf[..n]).with_context(|| format!("write {}", path.display()))?;
                 done += n as u64;
@@ -1214,6 +1243,32 @@ mod tests {
         let mut seen = Vec::new();
         write(&mut Cursor::new(file), &layout, devices, footer, &mut |done, total| seen.push((done, total)))?;
         Ok(seen)
+    }
+
+    #[test]
+    fn an_image_whose_own_checksum_does_not_hold_is_refused_before_it_is_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let slots = [partition(dir.path(), "modem_a", 8 * 4096), partition(dir.path(), "modem_b", 8 * 4096)];
+        let (first, second) = (blocks(2, 0x11), blocks(1, 0x77));
+        // A checksum over the two raw chunks, as Android's format writes it.
+        let mut sum = crc32fast::Hasher::new();
+        sum.update(&first);
+        sum.update(&second);
+        let said = sum.finalize().to_le_bytes();
+        let sound = sparse(&[
+            (ChunkType::Raw, 2, &first),
+            (ChunkType::Raw, 1, &second),
+            (ChunkType::Crc32, 0, &said),
+        ]);
+        write_all(&sound, &slots, false).expect("a sound image is written");
+
+        // The same image with one byte of the first chunk changed: the
+        // checksum it carries no longer describes what it brings.
+        let mut damaged = sound.clone();
+        let at = FILE_HEADER_BYTES_LEN + CHUNK_HEADER_BYTES_LEN + 100;
+        damaged[at] ^= 0xff;
+        let err = write_all(&damaged, &slots, false).unwrap_err();
+        assert!(err.to_string().contains("damaged"), "{err}");
     }
 
     #[test]
