@@ -44,6 +44,8 @@ mod services;
 #[cfg(target_os = "android")]
 mod settings;
 #[cfg(target_os = "android")]
+mod snapuserd;
+#[cfg(target_os = "android")]
 mod systems;
 #[cfg(target_os = "android")]
 mod ui;

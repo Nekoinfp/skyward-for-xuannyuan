@@ -95,15 +95,29 @@ pub fn newest(answer: &str, codename: &str, running: &str) -> Result<Newest> {
 /// Ask GitHub for Skyward's newest release, and its zip for the phone
 /// `codename` names, as the build of version `running`.
 pub fn ask(agent: &ureq::Agent, codename: &str, running: &str) -> Result<Newest> {
+    // GitHub is asked through each address in turn: a direct connection is
+    // refused from much of the mainland, and a mirror answers the same API.
+    let mut last: Option<anyhow::Error> = None;
+    for url in crate::mirror::candidates(LATEST) {
+        match ask_at(agent, &url, codename, running) {
+            Ok(newest) => return Ok(newest),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("no address to ask GitHub at")))
+}
+
+/// The answer at `url`, which is one of the addresses [`ask`] tries.
+fn ask_at(agent: &ureq::Agent, url: &str, codename: &str, running: &str) -> Result<Newest> {
     let mut response = agent
-        .get(LATEST)
+        .get(url)
         .header("Accept", "application/vnd.github+json")
         .header("X-GitHub-Api-Version", API_VERSION)
         .header("User-Agent", format!("Skyward/{running}"))
         .call()
-        .with_context(|| format!("ask {LATEST}"))?;
+        .with_context(|| format!("ask {url}"))?;
     let status = response.status();
-    let body = response.body_mut().read_to_string().with_context(|| format!("read the answer of {LATEST}"))?;
+    let body = response.body_mut().read_to_string().with_context(|| format!("read the answer of {url}"))?;
     if !status.is_success() {
         bail!(refusal(status, &body));
     }
@@ -114,6 +128,19 @@ pub fn ask(agent: &ureq::Agent, codename: &str, running: &str) -> Result<Newest>
 /// the build of version `running` that asks for it on: a short-lived
 /// address of the file itself, away from github.com.
 pub fn locate(agent: &ureq::Agent, url: &str, running: &str) -> Result<String> {
+    // The same addresses as the question itself, for the same reason.
+    let mut last: Option<anyhow::Error> = None;
+    for candidate in crate::mirror::candidates(url) {
+        match locate_at(agent, &candidate, running) {
+            Ok(address) => return Ok(address),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.unwrap_or_else(|| anyhow::anyhow!("no address to ask GitHub at")))
+}
+
+/// The address at `url`, which is one of the addresses [`locate`] tries.
+fn locate_at(agent: &ureq::Agent, url: &str, running: &str) -> Result<String> {
     let mut response = agent
         .get(url)
         .header("Accept", "application/octet-stream")
