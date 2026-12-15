@@ -365,7 +365,7 @@ fn protector(user: u32) -> Result<crate::user::Protector> {
             ids.push(id.to_string());
         }
     }
-    let id = match crate::locksettings::current_protector(Path::new(crate::locksettings::DATABASE), user)? {
+    let recorded = match crate::locksettings::current_protector(Path::new(crate::locksettings::DATABASE), user)? {
         Some(recorded) => {
             anyhow::ensure!(
                 ids.contains(&recorded),
@@ -386,6 +386,15 @@ fn protector(user: u32) -> Result<crate::user::Protector> {
             ),
         },
     };
+    // A blob guarded by a weaver the recovery cannot reach gives way to the
+    // second one HyperOS keeps beside it, which the credential service of the
+    // older kind guards instead. The choice is made before the weaver is
+    // asked, so that a refusal is read with its reason.
+    let chosen = crate::blobs::beside_the_weaver(&dir, &recorded, ids.clone())?;
+    if let Some(said) = &chosen.said {
+        let _ = skyward_sys::kmsg(said);
+    }
+    let id = chosen.id;
     // A user who has set a screen lock has what the phone recorded about
     // it beside the blob; a user who has set none has nothing there.
     let recorded = dir.join(format!("{id}.pwd"));
