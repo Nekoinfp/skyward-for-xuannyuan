@@ -21,6 +21,11 @@ pub mod ramdisk {
     /// which Skyward puts in that system's init_boot image: linked
     /// statically, since it runs before any system's libraries are there.
     pub const SYSTEM_INIT: &str = "skyward/system-init";
+    /// The first program of an init_boot ramdisk made permissive: it forks a
+    /// watcher, runs the phone's own init, and the watcher turns SELinux off
+    /// once init has written its own value. Linked statically, as nothing is
+    /// there to load libraries from.
+    pub const PERMISSIVE_INIT: &str = "skyward/permissive-init";
     /// The commands install scripts written for other recoveries run that
     /// Skyward answers itself: 7za, avbctl, resetprop and zstd, which a
     /// stock recovery does not carry, and unzip, whose stock version holds
