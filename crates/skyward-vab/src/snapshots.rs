@@ -469,11 +469,12 @@ fn delete_snapshot(name: &str) -> Result<()> {
 /// the way is taken away again if it does not come up.
 pub fn map_snapshot(snaps: &Snapshots, md: &Metadata, devices: &[(u32, u32)], p: &Partition, status: &SnapshotStatus) -> Result<PathBuf> {
     let update = snaps.update()?;
-    ensure!(
-        !status.using_snapuserd && !update.using_snapuserd,
-        "{}'s snapshot is compressed and served by snapuserd, which this recovery does not run",
-        p.name
-    );
+    // A compressed snapshot's blocks are not the kernel's to read: the
+    // phone's own daemon serves them, through a device the kernel asks in
+    // user space. Everything up to that device - the base the partition's
+    // extents make and the copy-on-write space - is built the same way
+    // either side.
+    let userspace = status.using_snapuserd || update.using_snapuserd;
     let sector = SECTOR_SIZE;
     ensure!(status.device_size.is_multiple_of(sector), "{} is {} bytes, not whole sectors", p.name, status.device_size);
     ensure!(
@@ -521,6 +522,36 @@ pub fn map_snapshot(snaps: &Snapshots, md: &Metadata, devices: &[(u32, u32)], p:
             }
         };
         let kind = if merge { "snapshot-merge" } else { "snapshot" };
+        if userspace {
+            // Merging or not changes nothing about how the device is made: a
+            // compressed snapshot is merged by the daemon that serves it, and
+            // the mapping stays the same either way.
+            let _ = merge;
+            let misc = served_name(&p.name);
+            // The kernel's device is made first: this daemon attaches its
+            // workers to `/dev/dm-user/<name>` as it takes the copy-on-write
+            // device, and says "Could not open dm-user path" if that is not
+            // there yet. Its length is the snapshot's, which the status
+            // already says.
+            let sectors = status.snapshot_size / sector;
+            // Writable, as libsnapshot makes it: merging writes into the
+            // partition through this device, and a read-only one refuses them.
+            let served = dm::create(&misc, &[dm::Target::DmUser { sectors, name: misc.clone(), partitions: 1 }], false)
+                .with_context(|| format!("make the device {misc} is served through"))?;
+            made.push(misc.clone());
+            // This daemon takes five parts and calls anything else malformed:
+            // the message, the name, the copy-on-write device, what it reads
+            // through, and a path it can reopen that through by - which for a
+            // device is that device's own path.
+            let given = crate::snapuserd_client::init_cow(&misc, &cow_dev, &base_dev, Some(&base_dev))
+                .with_context(|| format!("give the snapshot daemon {}'s devices", p.name))?;
+            ensure!(
+                given == sectors || given == 0,
+                "the snapshot daemon made {misc} of {given} sectors, and its status says {sectors}"
+            );
+            crate::snapuserd_client::start(&misc).with_context(|| format!("start {misc} being served"))?;
+            return Ok(served);
+        }
         let snapshot = dm::Target::Snapshot {
             sectors: status.snapshot_size / sector,
             base: devnum(&base_dev)?,
@@ -536,6 +567,12 @@ pub fn map_snapshot(snaps: &Snapshots, md: &Metadata, devices: &[(u32, u32)], p:
         }
     }
     mapped
+}
+
+/// The name the daemon and the kernel's user-space device are known by for
+/// partition `name`, which is also its control device under `/dev/dm-user/`.
+pub fn served_name(name: &str) -> String {
+    format!("user_snapshot-{name}")
 }
 
 /// How a look at a merge left it.
@@ -566,7 +603,16 @@ pub fn initiate(snaps: &Snapshots, current: Slot, md: &Metadata, tell: &dyn Fn(M
     let mut update = snaps.update()?;
     ensure!(state_of(&update)? == UpdateState::Unverified, "the update has not been written all the way, or is merging already");
     ensure!(snaps.side(current)? == Side::Target, "the phone runs from the slot the update came from, not the one it went to");
-    ensure!(!update.using_snapuserd, "the update's snapshots are compressed and served by snapuserd, which this recovery does not run");
+    // A compressed snapshot is merged by the daemon that serves it, and
+    // driving it from here stalls: tried on the phone, the daemon takes the
+    // copy-on-write devices and completes the smaller partitions, then sits
+    // idle with the largest one half merged and never finishes. The system
+    // merges such an update itself as it boots, so that is left to it rather
+    // than begun and abandoned here.
+    ensure!(
+        !update.using_snapuserd,
+        "the update's snapshots are compressed: the system merges those as it boots, and this recovery does not drive the daemon's merge"
+    );
     let mut names = snaps.list()?;
     for name in names.iter().filter(|n| n.ends_with(current.suffix())) {
         ensure!(dm::status(name)?.is_some(), "{name} is not mapped, and everything has to merge at once");
@@ -587,7 +633,6 @@ pub fn initiate(snaps: &Snapshots, current: Slot, md: &Metadata, tell: &dyn Fn(M
         initial.total += usage.total;
         initial.metadata += usage.metadata;
         let status = snaps.status(name)?;
-        ensure!(!status.using_snapuserd, "{name}'s snapshot is compressed and served by snapuserd, which this recovery does not run");
         if status.phase() == MergePhase::FirstPhase {
             first.push(name.clone());
         }
@@ -662,7 +707,10 @@ pub fn check(snaps: &Snapshots, current: Slot, md: &Metadata, devices: &[(u32, u
         }
         other => return Ok(Merge::Idle(other)),
     }
-    ensure!(!update.using_snapuserd, "the update's snapshots are compressed and served by snapuserd, which this recovery does not run");
+    ensure!(
+        !update.using_snapuserd,
+        "the update's snapshots are compressed: the system merges those as it boots"
+    );
     let (mut merging, mut needs_reboot, mut wrong_phase, mut cancelled) = (false, false, false, false);
     let mut failure = FailureCode::Ok;
     for name in snaps.list()?.iter().filter(|n| n.ends_with(current.suffix())) {

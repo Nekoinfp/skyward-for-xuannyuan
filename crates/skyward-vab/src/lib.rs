@@ -8,6 +8,7 @@ use std::path::Path;
 pub mod boot;
 pub mod dmuser;
 mod partitions;
+pub mod snapuserd_client;
 pub mod snapshots;
 
 pub use partitions::{

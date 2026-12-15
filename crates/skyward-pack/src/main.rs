@@ -68,6 +68,23 @@ enum Cmd {
         /// The monospaced typeface's licence, which goes with it.
         #[arg(long)]
         mono_license: PathBuf,
+        /// A folder holding se_omapi as system/bin/se_omapi and its service
+        /// description as se_omapi.xml.
+        ///
+        /// A phone whose weaver HAL reaches the secure element through
+        /// Android's own OMAPI service gets nothing back from it in a
+        /// recovery, which runs no such service: every call to the weaver
+        /// then fails, and a user's secret behind a weaver slot cannot be
+        /// read. se_omapi is that service on its own; this puts it in the
+        /// ramdisk, for the configuration to start.
+        #[arg(long)]
+        omapi: Option<PathBuf>,
+        /// The phone's own snapshot daemon, which serves the blocks of a
+        /// compressed snapshot. It has to be in the ramdisk: the partition
+        /// it is needed for is the system one, so it cannot be taken from
+        /// there.
+        #[arg(long)]
+        snapuserd: Option<PathBuf>,
         #[arg(long)]
         out: PathBuf,
     },
@@ -125,7 +142,7 @@ fn main() -> Result<()> {
             img.kernel = BootImage::read(&kernel)?.kernel;
             write(&out, &img, &img.to_bytes()?)
         }
-        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, out } => {
+        Cmd::Recovery { stock, binary, system_init, config, font, mono, mono_license, omapi, snapuserd, out } => {
             let size = partition_size(&stock)?;
             let mut img = BootImage::read(&stock)?;
             let mut rd = Ramdisk::decode(&img.ramdisk)?;
@@ -155,6 +172,19 @@ fn main() -> Result<()> {
                 rd.add(paths::TASK_PROFILES, 0o644, TASK_PROFILES.to_vec())?;
             }
             rd.add(paths::MTP_RC, 0o644, MTP_RC.to_vec())?;
+            // Beside the recovery itself, where the mapping looks for it
+            // before any partition is mounted: the daemon serves the blocks
+            // of a compressed snapshot, and the partition it is needed for is
+            // the system one.
+            if let Some(daemon) = &snapuserd {
+                let bytes = std::fs::read(daemon).with_context(|| format!("read {}", daemon.display()))?;
+                rd.add("system/bin/snapuserd", 0o755, bytes)?;
+            }
+            // The OMAPI service the weaver reaches a secure element through,
+            // and the description the service directory wants of it.
+            if let Some(stage) = &omapi {
+                install_omapi(&mut rd, stage, &read)?;
+            }
             // On an unlocked device adbd keeps root when ro.secure is 0 and
             // lets any computer in without authorization when ro.adb.secure is
             // 0; init lets a later line of a property file override an earlier
@@ -306,6 +336,56 @@ fn list(image: &Path) -> Result<()> {
     println!("{} entries", rd.entries.len());
     Ok(())
 }
+
+
+/// Put the OMAPI service and its description into `rd`, from the folder
+/// `stage` holds them in.
+///
+/// A stock recovery that already carries the service keeps its own: the two
+/// would answer to the same name, and the second to register would replace
+/// the first.
+fn install_omapi(rd: &mut Ramdisk, stage: &Path, read: &impl Fn(&PathBuf) -> Result<Vec<u8>>) -> Result<()> {
+    let at = |name: &str| stage.join(name.replace('/', std::path::MAIN_SEPARATOR_STR));
+    let stock_omapi = rd.find(OMAPI_FILES[0].1).is_some();
+    for (from, to, mode) in OMAPI_FILES {
+        if rd.find(to).is_some() || (stock_omapi && !(from == "weaver-thales.xml" || from.starts_with("system/lib64/"))) {
+            continue;
+        }
+        let bytes = read(&at(from)).with_context(|| format!("--omapi: {} is not in {}", from, stage.display()))?;
+        rd.add(to, mode, bytes)?;
+    }
+    Ok(())
+}
+
+/// The OMAPI service a weaver reaches a secure element through, and the
+/// description that lets it register.
+///
+/// The service registers `android.se.omapi.ISecureElementService/default`,
+/// which is the name the Thales weaver HAL looks up. Android's own lives in
+/// system_server; a recovery runs no framework, so it gets its own.
+///
+/// No init rule starts it: the recovery starts it with the phone's other
+/// services, once the vendor partition is mounted, since it loads its two
+/// interface libraries from there and asks the secure element HAL for eSE1.
+/// The phone's configuration names it after the secure element and before
+/// the weaver. The service directory turns away a name no description
+/// declares, so the description goes where the directory reads them at boot.
+/// The rest of what it loads, libbinder_ndk and below, is the stock
+/// recovery's own: a newer build of the interface libraries asks libbinder_ndk
+/// for symbols the stock one lacks.
+const OMAPI_FILES: [(&str, &str, u32); 6] = [
+    ("system/bin/se_omapi", "system/bin/se_omapi", 0o755),
+    ("se_omapi.xml", "system/etc/vintf/manifest/se_omapi.xml", 0o644),
+    // The Thales weaver's own description: an odm that carries the weaver
+    // without one (the ColorOS port's) has the directory turn it away.
+    ("weaver-thales.xml", "system/etc/vintf/manifest/weaver-thales.xml", 0o644),
+    // se_omapi's two AIDL libraries, which the recovery does not carry; the
+    // copies are built for API 36 and patched to the recovery's API 35
+    // libbinder_ndk, with the one API 36 call answered by a no-op shim.
+    ("system/lib64/android.se.omapi-V1-ndk.so", "system/lib64/android.se.omapi-V1-ndk.so", 0o644),
+    ("system/lib64/android.hardware.secure_element-V1-ndk.so", "system/lib64/android.hardware.secure_element-V1-ndk.so", 0o644),
+    ("system/lib64/libbinder_ndk_shim36.so", "system/lib64/libbinder_ndk_shim36.so", 0o644),
+];
 
 #[cfg(test)]
 mod tests {

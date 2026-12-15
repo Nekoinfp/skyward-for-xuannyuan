@@ -19,6 +19,7 @@ use std::time::{Duration, Instant};
 /// name in a recovery, so `ctl.start` cannot bring it back. Killing the
 /// process is what makes the supervisor start it again, reading the version
 /// properties as they are now.
+#[cfg(target_os = "android")]
 const KEYMINT_PROGRAM: &str = "/vendor/bin/hw/android.hardware.security.keymint-service-qti";
 
 const BUILD_VERSION: [&str; 4] = [

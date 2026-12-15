@@ -268,10 +268,10 @@ impl Reply {
         if text == "success" {
             return Reply::Done;
         }
-        if let Some(rest) = text.strip_prefix("success,") {
-            if let Ok(sectors) = rest.trim().parse::<u64>() {
-                return Reply::Sectors(sectors);
-            }
+        if let Some(rest) = text.strip_prefix("success,")
+            && let Ok(sectors) = rest.trim().parse::<u64>()
+        {
+            return Reply::Sectors(sectors);
         }
         match text {
             "active" => Reply::Active,
