@@ -246,7 +246,7 @@ fn make_socket(socket: &Socket, uid: libc::uid_t, gid: libc::gid_t) -> Result<Ow
         let size = std::mem::size_of::<libc::c_int>() as libc::socklen_t;
         done(unsafe { libc::setsockopt(fd.as_raw_fd(), libc::SOL_SOCKET, libc::SO_PASSCRED, (&on as *const libc::c_int).cast(), size) }, "have each peer's credentials come over")?;
     }
-    let (address, size) = skyward_sys::fds::socket_address(path);
+    let (address, size) = skyward_sys::fds::socket_address(&path);
     done(unsafe { libc::bind(fd.as_raw_fd(), (&address as *const libc::sockaddr_un).cast(), size) }, "bind")?;
     std::os::unix::fs::lchown(&path, Some(uid), Some(gid)).with_context(|| format!("give the socket {} to {uid}:{gid}", path.display()))?;
     fs::set_permissions(&path, fs::Permissions::from_mode(socket.mode)).with_context(|| format!("give the socket {} the mode {:o}", path.display(), socket.mode))?;
