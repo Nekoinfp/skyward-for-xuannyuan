@@ -577,6 +577,7 @@ merge = "Geser untuk gabungkan"
 fix = "Geser untuk perbaiki"
 switch_and_reboot = "Geser untuk beralih dan mulai ulang"
 remove = "Geser untuk hapus"
+delete_module = "Slide to delete"
 
 [page]
 home = "Beranda"
@@ -605,6 +606,7 @@ mount = "Mount"
 wipe = "Hapus data"
 relabel = "Perbaiki konteks SELinux"
 filesystems = "Sistem file"
+modules = "Modules"
 
 [home]
 tap_to_see_why = "Ketuk untuk lihat sebabnya"
@@ -1551,3 +1553,21 @@ none = "Tidak ada yang dapat diinstal di sini"
 no_usb_drive = "Tidak ada drive USB"
 connect_usb_drive = "Hubungkan drive USB melalui OTG untuk melihat filenya di sini."
 usb_drive_format = "Gunakan drive USB berformat FAT32 atau exFAT. {why}"
+
+[modules]
+title = "Modules"
+unreadable = "Couldn't read the modules"
+empty = "No modules"
+next_start = "Next start"
+off = "Off"
+tap_one = "Tap a module to see what it is, or turn it off here."
+version_author = "{version} · {author}"
+module_deleted = "Module deleted"
+failed = "The module's switch did not take"
+
+[modules.detail]
+detail_title = "Module"
+enabled = "Enabled"
+delete = "Delete module"
+delete_ask = "Delete the module “{name}”? Its files go with it, and can't be brought back."
+takes_effect = "It takes effect at the next start."

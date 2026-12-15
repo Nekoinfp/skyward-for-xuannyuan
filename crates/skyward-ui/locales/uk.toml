@@ -592,6 +592,7 @@ merge = "Проведіть, щоб об’єднати"
 fix = "Проведіть, щоб виправити"
 switch_and_reboot = "Проведіть, щоб перемкнути й перезапустити"
 remove = "Проведіть, щоб видалити"
+delete_module = "Slide to delete"
 
 [page]
 home = "Головна"
@@ -620,6 +621,7 @@ mount = "Монтування"
 wipe = "Очищення даних"
 relabel = "Виправлення контекстів SELinux"
 filesystems = "Файлові системи"
+modules = "Modules"
 
 [home]
 tap_to_see_why = "Торкніться, щоб побачити причину"
@@ -1593,3 +1595,21 @@ none = "Тут немає чого встановлювати"
 no_usb_drive = "USB-накопичувача немає"
 connect_usb_drive = "Під’єднайте USB-накопичувач через OTG, щоб побачити тут його файли."
 usb_drive_format = "Використовуйте USB-накопичувач, відформатований у FAT32 або exFAT. {why}"
+
+[modules]
+title = "Modules"
+unreadable = "Couldn't read the modules"
+empty = "No modules"
+next_start = "Next start"
+off = "Off"
+tap_one = "Tap a module to see what it is, or turn it off here."
+version_author = "{version} · {author}"
+module_deleted = "Module deleted"
+failed = "The module's switch did not take"
+
+[modules.detail]
+detail_title = "Module"
+enabled = "Enabled"
+delete = "Delete module"
+delete_ask = "Delete the module “{name}”? Its files go with it, and can't be brought back."
+takes_effect = "It takes effect at the next start."

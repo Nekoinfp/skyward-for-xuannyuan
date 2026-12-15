@@ -582,6 +582,7 @@ merge = "Birleştirmek için kaydırın"
 fix = "Düzeltmek için kaydırın"
 switch_and_reboot = "Geçip yeniden başlatmak için kaydırın"
 remove = "Kaldırmak için kaydırın"
+delete_module = "Slide to delete"
 
 [page]
 home = "Ana sayfa"
@@ -610,6 +611,7 @@ mount = "Bağla"
 wipe = "Verileri temizle"
 relabel = "SELinux bağlamlarını düzelt"
 filesystems = "Dosya sistemleri"
+modules = "Modules"
 
 [home]
 tap_to_see_why = "Nedenini görmek için dokunun"
@@ -1565,3 +1567,21 @@ none = "Burada yüklenecek bir şey yok"
 no_usb_drive = "USB bellek yok"
 connect_usb_drive = "Dosyalarını burada görmek için OTG ile bir USB bellek bağlayın."
 usb_drive_format = "FAT32 veya exFAT olarak biçimlendirilmiş bir USB bellek kullanın. {why}"
+
+[modules]
+title = "Modules"
+unreadable = "Couldn't read the modules"
+empty = "No modules"
+next_start = "Next start"
+off = "Off"
+tap_one = "Tap a module to see what it is, or turn it off here."
+version_author = "{version} · {author}"
+module_deleted = "Module deleted"
+failed = "The module's switch did not take"
+
+[modules.detail]
+detail_title = "Module"
+enabled = "Enabled"
+delete = "Delete module"
+delete_ask = "Delete the module “{name}”? Its files go with it, and can't be brought back."
+takes_effect = "It takes effect at the next start."

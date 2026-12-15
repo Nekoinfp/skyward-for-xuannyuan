@@ -264,11 +264,25 @@ pub struct State {
     pub skyward_job: Option<SkywardJob>,
     /// How fast data went over the network joined in the last second.
     pub traffic: Traffic,
+
+    /// The modules the data partition keeps, or why they cannot be read.
+    pub modules: Result<Vec<ModuleRow>, String>,
+    /// The module the detail page shows, by its place in the list.
+    pub selected_module: usize,
+    /// Whether the detail page has been asked to take its module away, and is
+    /// showing the slide that does it.
+    pub asking_delete_module: bool,
+    /// A module switch that could not be changed: what it said.
+    pub module_failure: Option<String>,
 }
 
 impl Default for State {
     fn default() -> Self {
         State {
+            modules: Ok(Vec::new()),
+            selected_module: 0,
+            asking_delete_module: false,
+            module_failure: None,
             lang: Lang::Hans,
             language_chosen: false,
             dark: false,

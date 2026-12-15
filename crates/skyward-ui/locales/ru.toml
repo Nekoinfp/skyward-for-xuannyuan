@@ -592,6 +592,7 @@ merge = "Свайп для слияния"
 fix = "Свайп для исправления"
 switch_and_reboot = "Свайп для переключения и перезагрузки"
 remove = "Свайп для удаления"
+delete_module = "Slide to delete"
 
 [page]
 home = "Главная"
@@ -620,6 +621,7 @@ mount = "Монтирование"
 wipe = "Очистка данных"
 relabel = "Исправить контексты SELinux"
 filesystems = "Файловые системы"
+modules = "Modules"
 
 [home]
 tap_to_see_why = "Нажмите, чтобы узнать причину"
@@ -1593,3 +1595,21 @@ none = "Здесь нечего устанавливать"
 no_usb_drive = "Нет USB-накопителя"
 connect_usb_drive = "Подключите USB-накопитель через OTG, чтобы увидеть здесь его файлы."
 usb_drive_format = "Используйте USB-накопитель, отформатированный в FAT32 или exFAT. {why}"
+
+[modules]
+title = "Modules"
+unreadable = "Couldn't read the modules"
+empty = "No modules"
+next_start = "Next start"
+off = "Off"
+tap_one = "Tap a module to see what it is, or turn it off here."
+version_author = "{version} · {author}"
+module_deleted = "Module deleted"
+failed = "The module's switch did not take"
+
+[modules.detail]
+detail_title = "Module"
+enabled = "Enabled"
+delete = "Delete module"
+delete_ask = "Delete the module “{name}”? Its files go with it, and can't be brought back."
+takes_effect = "It takes effect at the next start."

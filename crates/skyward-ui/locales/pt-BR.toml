@@ -587,6 +587,7 @@ merge = "Deslize para mesclar"
 fix = "Deslize para corrigir"
 switch_and_reboot = "Deslize para trocar e reiniciar"
 remove = "Deslize para remover"
+delete_module = "Slide to delete"
 
 [page]
 home = "Início"
@@ -615,6 +616,7 @@ mount = "Montar"
 wipe = "Limpar dados"
 relabel = "Corrigir contextos SELinux"
 filesystems = "Sistemas de arquivos"
+modules = "Modules"
 
 [home]
 tap_to_see_why = "Toque para ver o motivo"
@@ -1579,3 +1581,21 @@ none = "Nada para instalar aqui"
 no_usb_drive = "Nenhum drive USB"
 connect_usb_drive = "Conecte um drive USB por OTG para ver os arquivos dele aqui."
 usb_drive_format = "Use um drive USB formatado em FAT32 ou exFAT. {why}"
+
+[modules]
+title = "Modules"
+unreadable = "Couldn't read the modules"
+empty = "No modules"
+next_start = "Next start"
+off = "Off"
+tap_one = "Tap a module to see what it is, or turn it off here."
+version_author = "{version} · {author}"
+module_deleted = "Module deleted"
+failed = "The module's switch did not take"
+
+[modules.detail]
+detail_title = "Module"
+enabled = "Enabled"
+delete = "Delete module"
+delete_ask = "Delete the module “{name}”? Its files go with it, and can't be brought back."
+takes_effect = "It takes effect at the next start."

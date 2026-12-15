@@ -592,6 +592,7 @@ merge = "Przesuń, aby scalić"
 fix = "Przesuń, aby naprawić"
 switch_and_reboot = "Przesuń: przełącz i zrestartuj"
 remove = "Przesuń, aby usunąć"
+delete_module = "Slide to delete"
 
 [page]
 home = "Ekran główny"
@@ -620,6 +621,7 @@ mount = "Montowanie"
 wipe = "Czyszczenie danych"
 relabel = "Konteksty SELinux"
 filesystems = "Systemy plików"
+modules = "Modules"
 
 [home]
 tap_to_see_why = "Kliknij, aby poznać powód"
@@ -1593,3 +1595,21 @@ none = "Brak plików do instalacji"
 no_usb_drive = "Brak dysku USB"
 connect_usb_drive = "Podłącz dysk USB przez OTG, aby zobaczyć tutaj jego pliki."
 usb_drive_format = "Użyj dysku USB sformatowanego jako FAT32 lub exFAT. {why}"
+
+[modules]
+title = "Modules"
+unreadable = "Couldn't read the modules"
+empty = "No modules"
+next_start = "Next start"
+off = "Off"
+tap_one = "Tap a module to see what it is, or turn it off here."
+version_author = "{version} · {author}"
+module_deleted = "Module deleted"
+failed = "The module's switch did not take"
+
+[modules.detail]
+detail_title = "Module"
+enabled = "Enabled"
+delete = "Delete module"
+delete_ask = "Delete the module “{name}”? Its files go with it, and can't be brought back."
+takes_effect = "It takes effect at the next start."

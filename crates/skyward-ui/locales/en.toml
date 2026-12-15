@@ -667,9 +667,10 @@ merge = "Slide to merge"
 fix = "Slide to fix"
 switch_and_reboot = "Slide to switch and reboot"
 remove = "Slide to remove"
+delete_module = "Slide to delete"
 
 # What pages are called, both on the rows that open them and in their own
-# titles.
+
 [page]
 home = "Home"
 wlan = "Wi-Fi"
@@ -697,6 +698,7 @@ mount = "Mount"
 wipe = "Wipe data"
 relabel = "Fix SELinux contexts"
 filesystems = "Filesystems"
+modules = "Modules"
 
 [home]
 # Under the word that the second system did not start.
@@ -1808,3 +1810,21 @@ none = "Nothing here to install"
 no_usb_drive = "No USB drive"
 connect_usb_drive = "Connect a USB drive through OTG to see its files here."
 usb_drive_format = "Use a USB drive formatted as FAT32 or exFAT. {why}"
+
+[modules]
+title = "Modules"
+unreadable = "Couldn't read the modules"
+empty = "No modules"
+next_start = "Next start"
+off = "Off"
+tap_one = "Tap a module to see what it is, or turn it off here."
+version_author = "{version} · {author}"
+module_deleted = "Module deleted"
+failed = "The module's switch did not take"
+
+[modules.detail]
+detail_title = "Module"
+enabled = "Enabled"
+delete = "Delete module"
+delete_ask = "Delete the module “{name}”? Its files go with it, and can't be brought back."
+takes_effect = "It takes effect at the next start."

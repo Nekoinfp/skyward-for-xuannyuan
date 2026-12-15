@@ -19,6 +19,13 @@ impl App {
                 } else {
                     self.open(s);
                 }
+                // A page that shows what the data partition holds reads it as
+                // it opens, rather than showing a list read at the start.
+                if s == Screen::Modules {
+                    let mut fx = self.arrive_at(s);
+                    fx.push(Effect::ListModules);
+                    return fx;
+                }
                 return self.arrive_at(s);
             }
             Action::OpenData => return self.open_data(),
@@ -100,6 +107,26 @@ impl App {
                 let row = &self.state.mounts.as_ref().expect("a partition toggled is one the page lists")[i];
                 let base = row.base.clone();
                 return vec![if row.mounted { Effect::Unmount(base) } else { Effect::Mount(base) }];
+            }
+            Action::ModuleToggle(i) => {
+                if self.state.module_failure.take().is_some() {
+                    self.refresh();
+                }
+                let module = &self.state.modules.as_ref().expect("a module toggled is one the page lists")[i];
+                return vec![Effect::ToggleModule { id: module.id.clone(), enable: !module.enabled }];
+            }
+            Action::ModuleDetail(i) => {
+                self.state.selected_module = i;
+                self.state.asking_delete_module = false;
+                self.state.module_failure = None;
+                self.open(Screen::ModuleDetail);
+                return self.arrive_at(Screen::ModuleDetail);
+            }
+            Action::AskDeleteModule => {
+                self.state.asking_delete_module = true;
+                self.state.confirm = 0.0;
+                self.refresh();
+                return Vec::new();
             }
             Action::RebootTarget(i) => {
                 self.state.reboot = i;
@@ -915,6 +942,16 @@ impl App {
                     self.say(l.pick(texts::toast::DECRYPT_TO_RESTORE), now);
                 } else {
                     fx.push(restore);
+                }
+            }
+            Confirm::DeleteModule => {
+                // The module is the folder it keeps its files in, and taking
+                // it away takes all of them: what the page asked for, once
+                // the slide is through.
+                if let Ok(modules) = &self.state.modules
+                    && let Some(module) = modules.get(self.state.selected_module)
+                {
+                    fx.push(Effect::DeleteModule { id: module.id.clone() });
                 }
             }
             Confirm::DeleteBackup => {

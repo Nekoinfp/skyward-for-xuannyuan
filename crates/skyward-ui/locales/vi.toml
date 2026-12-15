@@ -582,6 +582,7 @@ merge = "Trượt để hợp nhất"
 fix = "Trượt để sửa"
 switch_and_reboot = "Trượt để chuyển và khởi động lại"
 remove = "Trượt để gỡ"
+delete_module = "Slide to delete"
 
 [page]
 home = "Trang chủ"
@@ -610,6 +611,7 @@ mount = "Gắn kết"
 wipe = "Xóa dữ liệu"
 relabel = "Sửa ngữ cảnh SELinux"
 filesystems = "Hệ thống tệp"
+modules = "Modules"
 
 [home]
 tap_to_see_why = "Nhấn để xem lý do"
@@ -1565,3 +1567,21 @@ none = "Không có gì để cài ở đây"
 no_usb_drive = "Không có ổ USB"
 connect_usb_drive = "Kết nối ổ USB qua OTG để xem các tệp của nó tại đây."
 usb_drive_format = "Hãy dùng ổ USB định dạng FAT32 hoặc exFAT. {why}"
+
+[modules]
+title = "Modules"
+unreadable = "Couldn't read the modules"
+empty = "No modules"
+next_start = "Next start"
+off = "Off"
+tap_one = "Tap a module to see what it is, or turn it off here."
+version_author = "{version} · {author}"
+module_deleted = "Module deleted"
+failed = "The module's switch did not take"
+
+[modules.detail]
+detail_title = "Module"
+enabled = "Enabled"
+delete = "Delete module"
+delete_ask = "Delete the module “{name}”? Its files go with it, and can't be brought back."
+takes_effect = "It takes effect at the next start."

@@ -577,6 +577,7 @@ merge = "滑动以合并"
 fix = "滑动以修复"
 switch_and_reboot = "滑动以切换并重启"
 remove = "滑动以删除"
+delete_module = "滑动以删除"
 
 [page]
 home = "主页"
@@ -605,6 +606,7 @@ mount = "挂载"
 wipe = "清除数据"
 relabel = "修复 SELinux 上下文"
 filesystems = "文件系统"
+modules = "模块管理"
 
 [home]
 tap_to_see_why = "点按查看原因"
@@ -1551,3 +1553,21 @@ none = "暂无可安装的文件"
 no_usb_drive = "未连接 U 盘"
 connect_usb_drive = "通过 OTG 连接 U 盘后，将在此显示其中的文件。"
 usb_drive_format = "请使用 FAT32 或 exFAT 格式的 U 盘。{why}"
+
+[modules]
+title = "模块管理"
+unreadable = "无法读取模块"
+empty = "暂无模块"
+next_start = "下次启动生效"
+off = "关"
+tap_one = "点一个模块查看详情，或在这里关闭它。"
+version_author = "{version} · {author}"
+module_deleted = "模块已删除"
+failed = "模块开关未能改变"
+
+[modules.detail]
+detail_title = "模块详情"
+enabled = "启用模块"
+delete = "删除模块"
+delete_ask = "删除模块“{name}”？模块的文件会被全部删除，无法恢复。"
+takes_effect = "重启手机后生效。"

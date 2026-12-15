@@ -51,6 +51,7 @@ mod install;
 mod keys;
 mod manager;
 mod mount;
+mod modules;
 mod nav;
 mod power;
 mod prefs;
@@ -77,6 +78,7 @@ pub use filesystem::*;
 pub use frame::*;
 pub use install::*;
 pub use manager::*;
+pub use modules::*;
 pub use mount::*;
 pub use prefs::*;
 pub use reboot::*;
@@ -218,6 +220,10 @@ pub enum Screen {
     /// A network added by hand: its name, how it is protected and its
     /// password, typed on the screen's keyboard.
     WlanAdd,
+    /// The Magisk modules the data partition keeps, and the one of them the
+    /// detail page shows.
+    Modules,
+    ModuleDetail,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -244,6 +250,9 @@ pub enum Confirm {
     Install,
     /// Install an update that erases all user data after it.
     InstallWipe,
+    /// Take the module the detail page shows away, with the update waiting
+    /// for it.
+    DeleteModule,
     /// Run the install script of the zip that waits to be agreed to.
     RunScript,
     /// Merge the update that waits in the slot the phone runs from.
@@ -284,6 +293,12 @@ pub enum Action {
     Slider(Slider),
     /// Mount or unmount the mount page's partition at this index.
     MountToggle(usize),
+    /// Turn the module at this place in the list on or off.
+    ModuleToggle(usize),
+    /// Show what the module at this place in the list says of itself.
+    ModuleDetail(usize),
+    /// Ask whether to take the module the detail page shows away.
+    AskDeleteModule,
     /// A swipe-to-confirm track; dragging the knob to the far end confirms.
     Confirm(Confirm),
     /// The pattern grid on the unlock page.
@@ -510,6 +525,15 @@ pub enum Shot {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Effect {
     Reboot(Target),
+    /// Read the modules the data partition keeps, and show them, telling what
+    /// it read with [`App::modules_read`].
+    ListModules,
+    /// Turn the module `id` on or off, telling how it went with
+    /// [`App::module_changed`].
+    ToggleModule { id: String, enable: bool },
+    /// Take the module `id` away, with the update waiting for it, telling how
+    /// it went with [`App::module_removed`].
+    DeleteModule { id: String },
     /// A short tap of the vibration motor.
     Haptic,
     /// The motor's two quick ticks as the power key turns the screen off,

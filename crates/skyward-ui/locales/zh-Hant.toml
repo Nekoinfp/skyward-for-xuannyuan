@@ -577,6 +577,7 @@ merge = "滑動以合併"
 fix = "滑動以修復"
 switch_and_reboot = "滑動以切換並重新啟動"
 remove = "滑動以刪除"
+delete_module = "滑動以刪除"
 
 [page]
 home = "主頁"
@@ -605,6 +606,7 @@ mount = "掛載"
 wipe = "清除資料"
 relabel = "修復 SELinux 上下文"
 filesystems = "檔案系統"
+modules = "模組管理"
 
 [home]
 tap_to_see_why = "點按查看原因"
@@ -1551,3 +1553,21 @@ none = "沒有可安裝的檔案"
 no_usb_drive = "未連接 USB 隨身碟"
 connect_usb_drive = "透過 OTG 連接 USB 隨身碟後，將在此顯示其中的檔案。"
 usb_drive_format = "請使用 FAT32 或 exFAT 格式的 USB 隨身碟。{why}"
+
+[modules]
+title = "模組管理"
+unreadable = "無法讀取模組"
+empty = "沒有模組"
+next_start = "下次啟動生效"
+off = "關"
+tap_one = "點一個模組查看詳情，或在這裡關閉它。"
+version_author = "{version} · {author}"
+module_deleted = "模組已刪除"
+failed = "模組開關未能改變"
+
+[modules.detail]
+detail_title = "模組詳情"
+enabled = "啟用模組"
+delete = "刪除模組"
+delete_ask = "刪除模組「{name}」？模組的檔案會被全部刪除，無法復原。"
+takes_effect = "重新啟動手機後生效。"
