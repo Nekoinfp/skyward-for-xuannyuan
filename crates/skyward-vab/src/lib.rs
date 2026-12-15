@@ -9,6 +9,7 @@ pub mod boot;
 pub mod dmuser;
 mod partitions;
 pub mod snapuserd_client;
+pub mod vbmeta;
 pub mod snapshots;
 
 pub use partitions::{
