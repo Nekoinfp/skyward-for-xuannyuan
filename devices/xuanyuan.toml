@@ -20,7 +20,14 @@ density = 600
 sources = ["vendor_boot", "vendor_dlkm", "vendor", "system_dlkm"]
 # The touchscreen: Synaptics TouchComm over SPI behind Xiaomi's touch
 # layer, the one touch driver the phone's own modules.load lists.
-load = ["synaptics_tcm2"]
+load = ["synaptics_tcm2", "stm_st54se_gpio", "stm_nfc_i2c"]
+
+# The secure element's node is left as its driver makes it: root's. The
+# element's service runs as root, as the configuration below starts it, and
+# root opens a node however it is owned. An [[owners]] entry here would add a
+# wait for a node nothing else needs, and a hand-over that fails stops the
+# whole key start: the data partition then stays closed over a file that was
+# never in the way.
 
 # As on the 17 Ultra, no init script of the phone's starts touch_report:
 # the touch feature service turns the controller's raw frames into
@@ -30,6 +37,26 @@ load = ["synaptics_tcm2"]
 # controller and not yet tried on this phone's.
 [touch]
 writes = [{ path = "/sys/class/touch/touch_dev/enable_touch_raw", value = "0" }]
+# Two taps on the dark panel light it, as on haotian (user asked, 2026-11-09).
+# The controller sleeps unless Touch_Doubletap_Mode is set through
+# /dev/xiaomi-touch (done at panel bring-up); its taps arrive as KEY_WAKEUP.
+double_tap = true
+
+# The modem partition holds the firmware the kernel's loader asks for — the
+# ADSP's and the radios' — and is shown at /firmware for it. The secure
+# element's HAL cannot open the TA until the DSP is running, and the weaver
+# behind the lock screen's secret goes with it, so this sits on the
+# decryption path and not only on the radios'. It was named for the ColorOS
+# port this configuration was first written against; the need is the
+# phone's, not that port's.
+[firmware]
+partition = "modem"
+
+[partitions]
+mounted = ["persist"]
+
+[logd]
+libraries = ["/mnt/system/system/lib64/libsysutils.so", "/mnt/system/system/lib64/libcap.so"]
 
 # What the phone's own init runs once the system has finished starting, as
 # kernel-post-boot in /vendor/etc/init/hw/init.qti.kernel.rc. The kernel
@@ -46,6 +73,93 @@ oneshot = true
 user = "root"
 groups = ["root", "system", "wakelock", "graphics"]
 
+# Decrypt chain, after Rinrroy/skyward-for-haotian v0.2.2 (same SM8750 vendor
+# family, tested there). Needs that fork's recovery binary, which supports
+# `sockets`. A program missing from this vendor is skipped. Thales weaver /
+# OMAPI / eSE are left out *of the port this was written against*, where the
+# weaver HAL is not running; on the Chinese system they are kept, below.
+[[service]]
+path = "/vendor/bin/qseecomd"
+libraries = ["/system/lib64", "/vendor/lib64"]
+ready_property = "vendor.sys.listeners.registered"
+sockets = [{ name = "notify-topology", kind = "stream", mode = 0o660, user = "system", group = "drmrpc" }]
+user = "root"
+groups = ["root", "drmrpc"]
+
+[[service]]
+path = "/vendor/bin/ssgtzd"
+libraries = ["/system/lib64", "/vendor/lib64"]
+sockets = [
+    { name = "ssgtzd", kind = "stream", mode = 0o660, user = "system", group = "oem_2912" },
+    { name = "ssgtzd_opener", kind = "stream", mode = 0o660, user = "system", group = "system" },
+]
+user = "system"
+groups = ["system", "oem_2912", "wakelock"]
+capabilities = ["WAKE_ALARM", "BLOCK_SUSPEND"]
+
+[[service]]
+path = "/vendor/bin/hlosminkdaemon"
+libraries = ["/system/lib64", "/vendor/lib64"]
+sockets = [{ name = "hlos_mink_opener", kind = "stream", mode = 0o660, user = "system", group = "system" }]
+user = "system"
+groups = ["system"]
+capabilities = ["WAKE_ALARM", "BLOCK_SUSPEND"]
+
+[[service]]
+path = "/vendor/bin/hw/android.hardware.security.keymint-service-qti"
+libraries = ["/system/lib64", "/vendor/lib64"]
+ready_service = "android.hardware.security.keymint.IKeyMintDevice/default"
+registers = [
+    "android.hardware.security.keymint.IRemotelyProvisionedComponent/default",
+    "android.hardware.security.secureclock.ISecureClock/default",
+    "android.hardware.security.sharedsecret.ISharedSecret/default",
+]
+user = "system"
+groups = ["system", "drmrpc"]
+
+[[service]]
+path = "/vendor/bin/hw/android.hardware.gatekeeper-service-qti"
+libraries = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"]
+ready_service = "android.hardware.gatekeeper.IGatekeeper/default"
+user = "root"
+groups = ["system"]
+
+# eSE chain for the Thales weaver (ST54L), after the haotian fork. The PIN's
+# protector on HyperOS data is weaver-bound (spblob *.weaver, slot 1).
+[[service]]
+path = "/vendor/bin/hw/android.hardware.secure_element-service.qti"
+libraries = ["/system/lib64", "/vendor/lib64", "/vendor/lib64/hw"]
+ready_service = "android.hardware.secure_element.ISecureElement/eSE1"
+registers = [
+    "android.hardware.secure_element.ISecureElement/SIM1",
+    "android.hardware.secure_element.ISecureElement/SIM2",
+]
+user = "root"
+groups = ["root", "nfc"]
+
+[[service]]
+path = "/system/bin/se_omapi"
+libraries = ["/system/lib64", "/vendor/lib64"]
+ready_service = "android.se.omapi.ISecureElementService/default"
+user = "root"
+groups = ["root", "system"]
+
+# Run as root rather than vendor_thales_weaver: an account name the recovery
+# cannot resolve would stop every service after it.
+[[service]]
+path = "/odm/bin/hw/android.hardware.weaver-service.thales"
+libraries = ["/system/lib64", "/vendor/lib64", "/odm/lib64"]
+ready_service = "android.hardware.weaver.IWeaver/default"
+user = "root"
+groups = ["root", "system", "drmrpc"]
+
+[[service]]
+path = "/vendor/bin/hw/android.hardware.boot-service.qti"
+libraries = ["/system/lib64", "/vendor/lib64"]
+ready_service = "android.hardware.boot.IBootControl/default"
+user = "root"
+groups = ["root"]
+
 # WLAN: the peach node in the device tree, which either of the two Peach
 # drivers the phone's own modules.load lists and its modules.blocklist
 # leaves may drive, by the chip's revision; the phone loads both, and so do
@@ -58,8 +172,8 @@ groups = ["root", "system", "wakelock", "graphics"]
 # wpa_supplicant runs on the recovery's own libraries before the vendor
 # partition's, as on the 17 Ultra.
 [wlan]
-modules = ["rfkill", "qca_cld3_peach", "qca_cld3_peach_v2"]
-writes = [{ path = "/sys/kernel/cnss/fs_ready", value = "1" }]
+modules = ["rfkill", "qca_cld3_peach_v2"]
+writes = [{ path = "/sys/bus/platform/devices/b0000000.qcom,cnss-peach/fs_ready", value = "1" }]
 firmware = [
     { name = "wlan/qca_cld/peach/WCNSS_qcom_cfg.ini", path = "/vendor/etc/wifi/peach/WCNSS_qcom_cfg.ini" },
     { name = "wlan/qca_cld/peach/wlan_mac.bin", partition = "persist", path = "wlan/wlan_mac.bin" },
@@ -76,13 +190,15 @@ probe = "http://connect.rom.miui.com/generate_204"
 [update]
 server = "https://update.miui.com/updates/miotaV3.php"
 
-# The stock build the recovery is made on: the Chinese system's
-# OS3.0.314.0, whose full update package on the phone maker's own download
-# server holds the recovery partition the recovery is built on top of.
+# The stock build the recovery is made on: the Chinese system's OS4.0.5.0,
+# whose recovery partition was taken off the phone itself after its OTA put
+# it there — the maker's own download server has not published a full
+# package for this build yet, so its SHA-256 stands for the partition as it
+# was read, not as a package carries it.
 [stock]
-version = "OS3.0.314.0.WOACNXM"
-package = "https://bkt-sgp-miui-ota-update-alisgp.oss-ap-southeast-1.aliyuncs.com/OS3.0.314.0.WOACNXM/xuanyuan-ota_full-OS3.0.314.0.WOACNXM-user-16.0-9f74d1725b.zip"
-recovery = "f7f4680978a8a1fc41b68165851e370e60d779cbece96f1a41b7fff322e90a4b"
+version = "OS4.0.5.0.XOACNXM"
+package = ""
+recovery = "78274cfc2597115e19482348147f97372ca0f56f730202b0d20ff15609afe207"
 
 # qcom-hv-haptics (qcom,hv-haptics in its dtbo), whose driver says the
 # motor's resonant frequency as the 17 Ultra's does; the click is made from
