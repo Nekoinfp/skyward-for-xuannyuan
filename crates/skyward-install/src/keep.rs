@@ -83,7 +83,12 @@ fn read(path: &Path) -> Result<(Held, Vec<u8>)> {
     image::drop_cache(&file).with_context(|| format!("drop the cached pages of {}", path.display()))?;
     let mut bytes = Vec::new();
     file.read_to_end(&mut bytes).with_context(|| format!("read {}", path.display()))?;
-    let skyward = image::is_skyward(&mut Cursor::new(&bytes)).with_context(|| format!("look into {}", path.display()))?;
+    // A partition holding something this recovery cannot read is not one
+    // holding this recovery: another recovery, a TWRP whose ramdisk is packed
+    // in a framing the boot image reader does not take, or an image written
+    // by a tool that left nothing to read. It is held for what it is, so that
+    // an install is not stopped by the other slot.
+    let skyward = image::is_skyward(&mut Cursor::new(&bytes)).unwrap_or(false);
     Ok((Held { digest: Sha256::digest(&bytes).into(), skyward }, bytes))
 }
 

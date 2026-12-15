@@ -1018,6 +1018,9 @@ pub enum Confirm {
     InstallWipe,
     /// Run the install script of the zip that waits to be agreed to.
     RunScript,
+    /// Leave an install script that is running, before it ends: what it has
+    /// written stays written, and the package is not installed.
+    AbortScript,
     /// Merge the update that waits in the slot the phone runs from.
     Merge,
     /// Give the data partition's files the SELinux labels the installed
@@ -2010,6 +2013,9 @@ pub struct State {
     /// Whether the module page has been asked to take its module away, and
     /// is showing the slide that does it.
     pub asking_delete_module: bool,
+    /// Whether leaving the install page has been asked for while its script
+    /// runs, and the slide that says what leaving leaves behind is shown.
+    pub asking_abort_script: bool,
     pub mount_failure: Option<MountFailure>,
     /// Which of [`BACKUP_PARTS`] a backup takes.
     pub backup: [bool; 4],
@@ -2276,6 +2282,7 @@ impl Default for State {
             selected_module: 0,
             module_failure: None,
             asking_delete_module: false,
+            asking_abort_script: false,
             mount_failure: None,
             backup: [true, true, false, true],
             backup_to: Place::Storage,
@@ -6023,8 +6030,29 @@ impl App {
                     self.say(l.pick(["正在读取文件，请稍后再试", "正在讀取檔案，請稍後再試", "Reading the file. Try again shortly"]), now);
                     return fx;
                 }
-                Install::Updating { .. } | Install::Scripting { .. } => {
+                Install::Updating { .. } => {
                     self.say(l.pick(["正在安装，请等待安装完成", "正在安裝，請等待安裝完成", "Installing. Wait for it to finish"]), now);
+                    return fx;
+                }
+                // A script that runs may be left before it ends, once the
+                // slide that says what that leaves behind is through: what it
+                // has written stays written, and the package is not installed.
+                Install::Scripting { running: true, .. } => {
+                    if self.state.asking_abort_script {
+                        // The slide is up already: back puts it away, as it
+                        // does everywhere else.
+                        self.state.asking_abort_script = false;
+                        self.state.confirm = 0.0;
+                        self.refresh();
+                        return fx;
+                    }
+                    self.state.asking_abort_script = true;
+                    self.state.confirm = 0.0;
+                    self.refresh();
+                    return fx;
+                }
+                Install::Scripting { .. } => {
+                    self.say(l.pick(["正在准备安装，请稍候", "正在準備安裝，請稍候", "Preparing the install. Wait a moment"]), now);
                     return fx;
                 }
                 Install::Flashing { .. } => {
@@ -8201,6 +8229,15 @@ impl App {
                     fx.push(Effect::Install);
                     self.refresh();
                 }
+            }
+            Confirm::AbortScript => {
+                // The script is left where it is: what it wrote stays, and the
+                // package is not installed. The page goes back to the one it
+                // was started from, as a cancelled install does.
+                self.state.asking_abort_script = false;
+                self.state.confirm = 0.0;
+                self.state.install = Install::Ending;
+                fx.push(Effect::Cancel);
             }
             Confirm::Backup => {
                 let s = &self.state;
@@ -11509,9 +11546,17 @@ mod tests {
         let fr = app.frame(&f, &i);
         assert!(fr.hits.is_empty(), "nothing on the page to tap while the script runs");
         assert_eq!(fr.rows.as_ref().map(Rows::count), Some(3), "a row to each line it showed");
+        // The page keeps no hit while the script runs, so the way out is the
+        // back key, which puts up the slide that says what leaving leaves
+        // behind.
         app.key(Key::Back, 1000);
         assert_eq!(app.screen(), Screen::Installing, "a script running keeps the page");
-        assert_eq!(app.deadline(1000), Some(1000 + TOAST_MS), "it says why");
+        assert!(app.state.asking_abort_script, "the slide that stops it is up");
+        let fr = app.frame(&f, &i);
+        assert!(
+            fr.hits.iter().any(|h| h.action == Action::Confirm(Confirm::AbortScript)),
+            "the slide is on the page"
+        );
         app.install(Event::Finished(Outcome::Ran { wipe_cache: false }), 1000);
         assert_eq!(app.state.install, Install::Finished { outcome: Outcome::Ran { wipe_cache: false }, damage: None });
         let fr = app.frame(&f, &i);
