@@ -7,6 +7,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 mod avb;
+mod extract;
 mod described;
 
 use skyward_bootimg::{BootImage, Ramdisk};
@@ -21,6 +22,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
+    /// Take partition images out of an OTA package, for checking a build's
+    /// version values offline.
+    Extract(extract::Extract),
     /// Print an image's header and the files in its ramdisk.
     List { image: PathBuf },
     /// Write one ramdisk file to stdout.
@@ -125,6 +129,7 @@ enum Cmd {
 
 fn main() -> Result<()> {
     match Cli::parse().cmd {
+        Cmd::Extract(args) => extract::run(args),
         Cmd::List { image } => list(&image),
         Cmd::Cat { image, path } => {
             let rd = Ramdisk::decode(&BootImage::read(&image)?.ramdisk)?;

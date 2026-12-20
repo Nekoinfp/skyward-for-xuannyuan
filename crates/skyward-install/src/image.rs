@@ -469,12 +469,24 @@ pub fn named(file_name: &str) -> &str {
 
 /// The partitions the phone has in both slots, by their names without a
 /// slot's suffix and in the order of those, among the links in `dir`.
+///
+/// The names a bootloader and the phone's own table use are left out - the
+/// slot suffixes themselves, `super`, which has no slot, and the partitions
+/// the phone keeps once - since writing them from a stray image is not
+/// something a screen should offer.
 fn in_both_slots(dir: &Path) -> Result<Vec<String>> {
+    /// What a partition is not offered as a place for an image to go, however
+    /// many nodes it has: the phone keeps these once, and one of them written
+    /// from a stray image is not a phone that starts.
+    const NOT_A_PARTITION: [&str; 5] = ["super", "userdata", "metadata", "misc", "persist"];
     let mut names = Vec::new();
     for entry in std::fs::read_dir(dir).with_context(|| format!("list {}", dir.display()))? {
         let entry = entry.with_context(|| format!("list {}", dir.display()))?;
         let name = entry.file_name();
         let Some(base) = name.to_str().and_then(|name| name.strip_suffix(Slot::A.suffix())) else { continue };
+        if base.is_empty() || NOT_A_PARTITION.contains(&base) {
+            continue;
+        }
         let other = device(dir, base, Slot::B);
         if other.try_exists().with_context(|| format!("look for {}", other.display()))? {
             names.push(base.to_string());

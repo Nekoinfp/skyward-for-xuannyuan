@@ -59,6 +59,19 @@ const SCRIPT_PATH: &str = "/sbin:/system/bin:/system/xbin";
 /// long its output is waited on before it is let go.
 const LINGER: Duration = Duration::from_secs(1);
 
+/// How long a script may print nothing and ask for nothing before it is said
+/// to be stalled, and how long before it is given up on: every wait on this
+/// path is without a deadline, so a script waiting on a package that is not
+/// coming would otherwise wait for ever.
+const STALL: Duration = Duration::from_secs(30);
+const GIVE_UP: Duration = Duration::from_secs(600);
+
+/// How much of a stall's evidence is kept: the process's wait channel, and
+/// the last line it printed, which is shown on the screen and so is cut
+/// short.
+const PROC_CHARS: usize = 64;
+const MIRRORED_CHARS: usize = 200;
+
 /// The most often progress is told.
 const PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
@@ -1143,6 +1156,13 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
     let mut wipe_cache = false;
     let mut ended = None;
     let mut others_ended = false;
+    // What a stall is judged on: when the script last said anything, and what
+    // it last said.
+    let mut last_heard = Instant::now();
+    let mut last_output = String::new();
+    let mut stalled: Option<Instant> = None;
+    let mut read = mount.followed();
+    let mut read_at = Instant::now();
     loop {
         match rx.recv_timeout(PROGRESS_EVERY) {
             // An empty line only ends the one before it, in the recoveries
@@ -1150,6 +1170,9 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
             Ok(Said::Request(Request::Print(text))) if text.is_empty() => {}
             Ok(Said::Request(Request::Print(text))) => {
                 writeln!(log, "{text}").context("write the log")?;
+                last_heard = Instant::now();
+                stalled = None;
+                last_output = text.clone();
                 ctx.send(Event::Print(text));
             }
             Ok(Said::Request(Request::WipeCache)) => {
@@ -1160,7 +1183,12 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
             Ok(Said::Request(Request::Other(what))) => writeln!(log, "[asked for {what}]").context("write the log")?,
             Ok(Said::Request(moving)) => bar.hear(&moving, started.elapsed()),
             Ok(Said::Unknown(line)) => writeln!(log, "[unknown request] {line}").context("write the log")?,
-            Ok(Said::Output(line)) => writeln!(log, "{line}").context("write the log")?,
+            Ok(Said::Output(line)) => {
+                writeln!(log, "{line}").context("write the log")?;
+                last_heard = Instant::now();
+                stalled = None;
+                last_output = line;
+            }
             Err(RecvTimeoutError::Timeout) => {}
             // Every output has closed: the script, and all it ran, are done.
             Err(RecvTimeoutError::Disconnected) => break,
@@ -1172,6 +1200,43 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
         }
         if ended.is_none() {
             ended = child.try_wait().context("see whether the install script has ended")?.map(|status| (status, Instant::now()));
+        }
+        // Whoever is at the screen may stop a script that is running: the
+        // slide on the page is through, and what it says that leaves behind
+        // is what happens. The whole group goes, not the shell alone, since
+        // what the script ran is still writing partitions.
+        if ended.is_none() && ctx.shared.cancelled() {
+            writeln!(log, "[stopped by the screen]").context("write the log")?;
+            unsafe {
+                libc::kill(-group.0, libc::SIGKILL);
+            }
+            // The script's own end is waited for, so that the partitions it
+            // was writing are not written under a program that still runs.
+            let status = child.wait().context("wait for the stopped install script")?;
+            ended = Some((status, Instant::now()));
+        }
+        let now_read = mount.followed();
+        if now_read != read {
+            read = now_read;
+            read_at = Instant::now();
+        }
+        // A script that has printed nothing and asked for nothing for long
+        // shows as nothing happening at all on the phone: say where it waits,
+        // while there is still a phone running to read that from.
+        if ended.is_none() && last_heard.elapsed() >= STALL && stalled.is_none_or(|at| at.elapsed() >= STALL) {
+            stalled = Some(Instant::now());
+            let report = stall_report(child.id(), last_heard.elapsed(), &last_output);
+            let _ = kmsg(&report);
+            // Said on the screen too, where the script's own output is shown:
+            // a phone that stalls here cannot be asked for its log afterwards,
+            // so what it was doing is said while it is still stuck.
+            ctx.send(Event::Print(report));
+        }
+        // Nothing printed, nothing asked for, and not one block of the
+        // package read for as long as that: the install is stopped here
+        // instead, and the screen is told what the script was doing.
+        if ended.is_none() && last_heard.elapsed() >= GIVE_UP && read_at.elapsed() >= GIVE_UP {
+            bail!("{}; the install is stopped", stall_report(child.id(), last_heard.elapsed(), &last_output));
         }
         if let Some((_, at)) = ended {
             if at.elapsed() >= LINGER && !others_ended {
@@ -1201,6 +1266,36 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
 /// and undo how the slot's partitions were mapped for it; and mount
 /// /metadata again as the recovery keeps it, for a script that took it
 /// away.
+/// What the script was doing when it was found to have said nothing for
+/// `quiet`: how long that has been, which process it is, where it waits and
+/// in what state, and the last line it printed.
+fn stall_report(pid: u32, quiet: Duration, last_output: &str) -> String {
+    let waiting = read_proc(pid, "wchan").unwrap_or_else(|| "?".to_string());
+    let state = process_state(pid).map_or_else(|| "?".to_string(), |state| state.to_string());
+    let short: String = last_output.chars().take(MIRRORED_CHARS).collect();
+    let last = if short.is_empty() { "nothing".to_string() } else { format!("\"{short}\"") };
+    format!(
+        "install: the script has printed nothing and asked for nothing for {}s (pid {pid}, waiting in {waiting}, state {state}); its last line was {last}",
+        quiet.as_secs()
+    )
+}
+
+/// What `/proc/<pid>/<what>` holds, trimmed and cut short: none when it
+/// cannot be read, which telling of a stall must never fail over.
+fn read_proc(pid: u32, what: &str) -> Option<String> {
+    let text = std::fs::read_to_string(format!("/proc/{pid}/{what}")).ok()?;
+    Some(text.trim().chars().take(PROC_CHARS).collect())
+}
+
+/// The state `/proc/<pid>/stat` gives the process, as it names it: `R` for
+/// running, `D` for waiting on storage, `S` for sleeping; none when there is
+/// no such file. The program's name comes second in brackets and may hold
+/// anything, so the state is the first field after the bracket closing it.
+fn process_state(pid: u32) -> Option<char> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    stat.rsplit_once(')')?.1.split_whitespace().next()?.chars().next()
+}
+
 fn clean_up(before: &[(i32, PathBuf)], mapped: &SlotMaps) -> Result<()> {
     let kept: HashSet<i32> = before.iter().map(|(id, _)| *id).collect();
     for (_, point) in skyward_block::mount::mount_ids()?.into_iter().rev().filter(|(id, _)| !kept.contains(id)) {

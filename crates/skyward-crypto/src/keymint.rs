@@ -216,14 +216,80 @@ impl<'a> KeyMint<'a> {
         let operation = match self.begin(key_blob, app_id, nonce, note) {
             Ok(operation) => operation,
             Err(e) if status::refused_with(&e) == Some(KEY_REQUIRES_UPGRADE) => {
-                // The phone's firmware has moved on since this key was
-                // made. Renewing it gives a key for the firmware running
-                // now; the one on disk is left as it is, so nothing of the
-                // phone's own is changed by reading it here.
-                let renewed = self
-                    .upgrade(key_blob, |call| Self::gcm_params(call, app_id, nonce))
-                    .context("renew the key for the firmware running now")?;
-                self.begin(&renewed, app_id, nonce, note)?
+                // The secure world says the key was made under an older build
+                // and wants it renewed before it is used again. Android's own
+                // key store renews such a key as it unlocks it, and this
+                // service does renew keys - the storage key is renewed the
+                // same way - so asking it to renew this one is the first
+                // thing to try. The renewed blob is only kept in hand: the
+                // phone's own copy is left as it was, so nothing the
+                // installed system reads is changed by a recovery doing this.
+                skyward_sys::kmsg(&format!(
+                    "the key service says a key needs an upgrade ({e}); asking it to renew the key in hand"
+                ))?;
+                match self.upgrade(key_blob, |call| Self::gcm_params(call, app_id, nonce)) {
+                    Ok(renewed) => match self.begin(&renewed, app_id, nonce, note) {
+                        Ok(operation) => operation,
+                        Err(again) => {
+                            // The renewed key is bound to the build the key
+                            // service sees now, so its refusal is not about
+                            // the build any more: the service was started
+                            // while the recovery's own, older properties were
+                            // set. Tell it the installed system's build and
+                            // ask the renewed key once more.
+                            skyward_sys::kmsg(&format!(
+                                "the renewed key did not open either: {again:#}; its environment was {}",
+                                crate::environment::said()
+                            ))?;
+                            match crate::environment::pin() {
+                                Ok(()) => {}
+                                Err(e) => {
+                                    let _ = skyward_sys::kmsg(&format!("the key service could not be started again: {e:#}"));
+                                    return Err(again);
+                                }
+                            }
+                            let binder = Binder::open().context("open the key driver after the renewed key was refused")?;
+                            let fresh = KeyMint::open(&binder).context("reach the key service after the renewed key was refused")?;
+                            let op = fresh.begin(&renewed, app_id, nonce, note)?;
+                            let mut out = fresh.update(&op, body)?;
+                            out.extend_from_slice(&fresh.finish(&op)?);
+                            return Ok(out);
+                        }
+                    },
+                    Err(why) => {
+                        // Renewing was refused. Tell the service the installed
+                        // system's build instead and open the same key with it
+                        // once more, which is what a recovery of this
+                        // generation does.
+                        skyward_sys::kmsg(&format!(
+                            "the key service would not renew the key ({why:#}); its environment was {}",
+                            crate::environment::said()
+                        ))?;
+                        let reason = match crate::environment::pin() {
+                            Ok(()) => "the key service was started again".to_string(),
+                            Err(e) => format!("the key service could not be started again: {e:#}"),
+                        };
+                        let binder = Binder::open().context("open the key driver after the key service restarted")?;
+                        let fresh = KeyMint::open(&binder).context("reach the key service after it restarted")?;
+                        let again = match fresh.begin(key_blob, app_id, nonce, note) {
+                            Ok(op) => {
+                                let mut out = fresh.update(&op, body)?;
+                                out.extend_from_slice(&fresh.finish(&op)?);
+                                return Ok(out);
+                            }
+                            Err(again) => again,
+                        };
+                        anyhow::ensure!(
+                            status::refused_with(&again) != Some(KEY_REQUIRES_UPGRADE),
+                            "the key service still says the key needs an upgrade after it was started again: {again:#}; \
+                             its hardware is {}, its environment was {}, and restarting it said {}",
+                            crate::environment::hardware(),
+                            crate::environment::said(),
+                            reason
+                        );
+                        return Err(again);
+                    }
+                }
             }
             Err(e) => return Err(e),
         };
