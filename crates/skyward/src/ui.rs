@@ -1044,21 +1044,6 @@ fn show_closed(app: &mut App, closed: &[Closed], now: u64) -> Result<Option<Stri
         (c.user, keys)
     });
     app.data_waiting(waiting);
-    // The owner's files are the only thing left shut, and a screen lock was
-    // kept from an earlier start: it is offered here, where the partition is
-    // open and the services that check it have come up, rather than at the
-    // start, where asking races them. Only once: a credential the phone turns
-    // down is not one to try again.
-    if let Some((user, keys)) = waiting
-        && user == 0
-        && let Some(code) = app.state.remembered.clone()
-    {
-        let _ = skyward_sys::kmsg("the owner's files are still shut; trying the kept screen lock");
-        app.state.data = skyward_ui::app::Data::Locked { user, keys, checking: true };
-        app.state.sent = Some(code.clone());
-        app.refresh();
-        app.pending_unlock = Some(code);
-    }
     if let Some((user, _)) = waiting
         && let Some(left) = decrypt::held_off(user)?
     {
