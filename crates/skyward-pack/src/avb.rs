@@ -14,6 +14,9 @@ const BLOCK: usize = 4096;
 const FOOTER_LEN: usize = 64;
 const HEADER_LEN: usize = 256;
 const TAG_HASH: u64 = 2;
+/// A property descriptor: a key and a value, which the bootloader reads as
+/// the boot image's version and patch level.
+const TAG_PROPERTY: u64 = 0;
 const RELEASE: &[u8] = b"skyward-pack";
 
 /// `image` grown to fill a `partition_size`-byte partition named
@@ -22,9 +25,23 @@ const RELEASE: &[u8] = b"skyward-pack";
 /// vbmeta image carries `rollback_index`, which the bootloader holds against
 /// its stored one per partition: a stock recovery written there first set
 /// the bar, and a lower image is refused as a rollback even unlocked.
-pub fn footed(image: &[u8], partition: &str, partition_size: usize, salt: &[u8], rollback_index: u64) -> Result<Vec<u8>> {
+pub fn footed(
+    image: &[u8],
+    partition: &str,
+    partition_size: usize,
+    salt: &[u8],
+    properties: &[u8],
+    rollback_index: u64,
+) -> Result<Vec<u8>> {
     let digest = Sha256::new().chain_update(salt).chain_update(image).finalize();
-    let vbmeta = vbmeta(&hash_descriptor(image.len() as u64, partition, salt, &digest), rollback_index);
+    let mut descriptors = hash_descriptor(image.len() as u64, partition, salt, &digest);
+    // Property descriptors are laid after the hash descriptor as they are,
+    // normally those of the stock image's own footer: the bootloader reads
+    // the boot image's version and patch level from them and hands them to
+    // the secure world, which refuses a boot patch level older than the one
+    // the system's keys were made under.
+    descriptors.extend_from_slice(properties);
+    let vbmeta = vbmeta(&descriptors, rollback_index);
     let offset = image.len().next_multiple_of(BLOCK);
     let end = offset + vbmeta.len().next_multiple_of(BLOCK);
     ensure!(
@@ -120,6 +137,65 @@ pub fn stock_rollback_index(stock: &[u8]) -> Option<u64> {
     Some(u64::from_be_bytes(header[112..120].try_into().ok()?))
 }
 
+/// The property descriptors, as they are, of the vbmeta image the footer at
+/// the end of `partition` (a whole partition's bytes) points at; none when it
+/// has no footer or the footer points at no vbmeta image.
+pub fn properties(partition: &[u8]) -> Vec<(String, String, Vec<u8>)> {
+    let be = |b: &[u8], at: usize| -> Option<u64> { Some(u64::from_be_bytes(b.get(at..at + 8)?.try_into().ok()?)) };
+    let parse = || -> Option<Vec<(String, String, Vec<u8>)>> {
+        let footer = partition.get(partition.len().checked_sub(FOOTER_LEN)?..)?;
+        if &footer[..4] != b"AVBf" {
+            return None;
+        }
+        let offset = be(footer, 20)? as usize;
+        let size = be(footer, 28)? as usize;
+        let v = partition.get(offset..offset.checked_add(size)?)?;
+        if &v[..4] != b"AVB0" {
+            return None;
+        }
+        let aux = HEADER_LEN + be(v, 12)? as usize;
+        let start = aux + be(v, 96)? as usize;
+        let end = start + be(v, 104)? as usize;
+        let d = v.get(start..end)?;
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at + 16 <= d.len() {
+            let tag = be(d, at)?;
+            let len = 16 + be(d, at + 8)? as usize;
+            let one = d.get(at..at + len)?;
+            if tag == TAG_PROPERTY && one.len() >= 32 {
+                let k = be(one, 16)? as usize;
+                let n = be(one, 24)? as usize;
+                let key = String::from_utf8_lossy(one.get(32..32 + k)?).into_owned();
+                let value = String::from_utf8_lossy(one.get(33 + k..33 + k + n)?).into_owned();
+                out.push((key, value, one.to_vec()));
+            }
+            at += len;
+        }
+        Some(out)
+    };
+    parse().unwrap_or_default()
+}
+
+
+/// A property descriptor binding `key` to `value`, as avbtool lays one.
+#[cfg(test)]
+pub fn property(key: &str, value: &str) -> Vec<u8> {
+    let mut d = Vec::new();
+    d.extend_from_slice(&TAG_PROPERTY.to_be_bytes());
+    d.extend_from_slice(&0u64.to_be_bytes());
+    d.extend_from_slice(&(key.len() as u64).to_be_bytes());
+    d.extend_from_slice(&(value.len() as u64).to_be_bytes());
+    d.extend_from_slice(key.as_bytes());
+    d.push(0);
+    d.extend_from_slice(value.as_bytes());
+    d.push(0);
+    d.resize(d.len().next_multiple_of(8), 0);
+    let following = (d.len() - 16) as u64;
+    d[8..16].copy_from_slice(&following.to_be_bytes());
+    d
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -140,16 +216,36 @@ mod tests {
     #[test]
     fn the_footer_is_avbtools_byte_for_byte() {
         for len in [4096, 1000] {
-            let got = footed(&vec![b'S'; len], "recovery", 81920, &SALT, 0).unwrap();
+            let got = footed(&vec![b'S'; len], "recovery", 81920, &SALT, &[], 0).unwrap();
             assert!(got == avbtool(len), "a {len}-byte image");
         }
     }
 
     #[test]
+    fn the_properties_laid_in_an_image_are_read_back_as_they_were_written() {
+        // What the packer does with a stock footer: the descriptors are
+        // carried over as they are, and the bootloader reads the boot image's
+        // version and patch level from them.
+        let props = [
+            property("com.android.build.recovery.os_version", "15"),
+            property("com.android.build.recovery.security_patch", "2026-10-01"),
+        ]
+        .concat();
+        let image = footed(&vec![b'S'; 4096], "recovery", 81920, &SALT, &props, 0).unwrap();
+        let read = properties(&image);
+        assert_eq!(read.len(), 2, "both are there");
+        assert_eq!((read[0].0.as_str(), read[0].1.as_str()), ("com.android.build.recovery.os_version", "15"));
+        assert_eq!((read[1].0.as_str(), read[1].1.as_str()), ("com.android.build.recovery.security_patch", "2026-10-01"));
+        // And an image made with none carries none.
+        let plain = footed(&vec![b'S'; 4096], "recovery", 81920, &SALT, &[], 0).unwrap();
+        assert!(properties(&plain).is_empty());
+    }
+
+    #[test]
     fn an_image_that_leaves_no_room_for_its_vbmeta_and_footer_is_refused() {
         let image = vec![b'S'; 8192];
-        assert!(footed(&image, "recovery", 16384, &SALT, 0).is_ok(), "a block each for the vbmeta image and the footer");
-        assert!(footed(&image, "recovery", 12288, &SALT, 0).is_err());
+        assert!(footed(&image, "recovery", 16384, &SALT, &[], 0).is_ok(), "a block each for the vbmeta image and the footer");
+        assert!(footed(&image, "recovery", 12288, &SALT, &[], 0).is_err());
     }
 
     #[test]

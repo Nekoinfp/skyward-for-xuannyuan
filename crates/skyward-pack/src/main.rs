@@ -209,9 +209,19 @@ fn main() -> Result<()> {
             // against the one stored on the phone: the stock recovery set
             // the bar the built recovery has to keep up with, as an index
             // below it is refused as a rollback even unlocked.
-            let rollback_index = avb::stock_rollback_index(&std::fs::read(&stock).with_context(|| format!("read {}", stock.display()))?)
+            let stock_bytes = std::fs::read(&stock).with_context(|| format!("read {}", stock.display()))?;
+            let rollback_index = avb::stock_rollback_index(&stock_bytes)
                 .with_context(|| format!("{} has no vbmeta image the rollback index is read of", stock.display()))?;
-            write(&out, &img, &avb::footed(&bytes, "recovery", size, &Sha256::digest(&bytes), rollback_index)?)
+            // The stock footer's property descriptors are carried over as they
+            // are: the bootloader reads the boot image's version and patch
+            // level from them, and the secure world refuses a patch level
+            // older than the one the system's keys were made under, which
+            // leaves the data partition unopened.
+            let carried: Vec<u8> = avb::properties(&stock_bytes).into_iter().flat_map(|(_, _, one)| one).collect();
+            if carried.is_empty() {
+                eprintln!("note: {} names no property in its footer, so none is carried", stock.display());
+            }
+            write(&out, &img, &avb::footed(&bytes, "recovery", size, &Sha256::digest(&bytes), &carried, rollback_index)?)
         }
         Cmd::Stock { config, out } => {
             let stock = skyward_config::DeviceConfig::load(&config)?.stock.with_context(|| format!("{} names no stock build", config.display()))?;

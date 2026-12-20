@@ -1161,8 +1161,6 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
     let mut last_heard = Instant::now();
     let mut last_output = String::new();
     let mut stalled: Option<Instant> = None;
-    let mut read = mount.followed();
-    let mut read_at = Instant::now();
     loop {
         match rx.recv_timeout(PROGRESS_EVERY) {
             // An empty line only ends the one before it, in the recoveries
@@ -1215,11 +1213,6 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
             let status = child.wait().context("wait for the stopped install script")?;
             ended = Some((status, Instant::now()));
         }
-        let now_read = mount.followed();
-        if now_read != read {
-            read = now_read;
-            read_at = Instant::now();
-        }
         // A script that has printed nothing and asked for nothing for long
         // shows as nothing happening at all on the phone: say where it waits,
         // while there is still a phone running to read that from.
@@ -1232,10 +1225,10 @@ fn run_binary(ctx: &Context) -> Result<(i32, bool)> {
             // so what it was doing is said while it is still stuck.
             ctx.send(Event::Print(report));
         }
-        // Nothing printed, nothing asked for, and not one block of the
-        // package read for as long as that: the install is stopped here
-        // instead, and the screen is told what the script was doing.
-        if ended.is_none() && last_heard.elapsed() >= GIVE_UP && read_at.elapsed() >= GIVE_UP {
+        // Nothing printed and nothing asked for for as long as that: the
+        // install is stopped here instead, and the screen is told what the
+        // script was doing when it was stopped.
+        if ended.is_none() && last_heard.elapsed() >= GIVE_UP {
             bail!("{}; the install is stopped", stall_report(child.id(), last_heard.elapsed(), &last_output));
         }
         if let Some((_, at)) = ended {

@@ -335,7 +335,7 @@ fn asked(request: &bcb::Request) -> Asked {
 
 /// Read a folder for the file manager, as it is now.
 fn list(app: &mut App, folder: String) -> Result<()> {
-    let files = read_folder(Path::new(&folder)).map_err(|e| format!("{e:#}"));
+    let files = read_folder(Path::new(&folder), (app.state.sort, app.state.descending)).map_err(|e| format!("{e:#}"));
     app.set_files(folder, files, unix_now()?);
     Ok(())
 }
@@ -343,7 +343,7 @@ fn list(app: &mut App, folder: String) -> Result<()> {
 /// Read a folder of `place` to choose a file to install in, as it is now;
 /// `folder` is its path from the place's top.
 fn list_place(app: &mut App, place: Place, folder: String) -> Result<()> {
-    let files = read_folder(&in_place(place, &folder)).map_err(|e| format!("{e:#}"));
+    let files = read_folder(&in_place(place, &folder), (app.state.sort, app.state.descending)).map_err(|e| format!("{e:#}"));
     app.set_place(place, folder, files, unix_now()?);
     Ok(())
 }
@@ -1056,7 +1056,7 @@ fn show_closed(app: &mut App, closed: &[Closed], now: u64) -> Result<()> {
 /// links to folders first, then by name ignoring case, each folder with how
 /// many entries it holds. An entry gone by the time it is looked at, as
 /// processes in /proc go, is left out.
-fn read_folder(path: &Path) -> Result<Vec<FileRow>> {
+fn read_folder(path: &Path, order: (skyward_ui::app::SortKey, bool)) -> Result<Vec<FileRow>> {
     let gone = |e: &std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
     let mut rows = Vec::new();
     for entry in fs::read_dir(path).with_context(|| format!("read {}", path.display()))? {
@@ -1093,9 +1093,9 @@ fn read_folder(path: &Path) -> Result<Vec<FileRow>> {
         rows.push(FileRow { name, kind, size: meta.len(), modified: meta.mtime(), mode: meta.mode(), uid: meta.uid(), gid: meta.gid() });
     }
     // The order the page asks for, and the way up it asks for it.
-    skyward_ui::sort::sort(&mut rows, app.state.sort);
-    if app.state.descending {
-        skyward_ui::sort::reverse(&mut rows, app.state.sort);
+    skyward_ui::sort::sort(&mut rows, order.0);
+    if order.1 {
+        skyward_ui::sort::reverse(&mut rows, order.0);
     }
     Ok(rows)
 }
@@ -3080,18 +3080,18 @@ impl Pages<'_> {
             }
             // A partition that will not mount, or is in use, is the
             // page's to report; the recovery carries on.
-            Effect::ListModules => app.set_modules(list_modules()),
+            Effect::ListModules => self.app.set_modules(list_modules()),
             Effect::ToggleModule { id, enable } => {
                 let outcome = toggle_module(&id, enable).map_err(|e| format!("{e:#}"));
-                app.module_toggled(outcome, now);
-                app.set_modules(list_modules());
+                self.app.module_toggled(outcome, now);
+                self.app.set_modules(list_modules());
             }
             // A module is the folder it keeps its files in; taking it away
             // takes all of them.
             Effect::DeleteModule { id } => {
                 let outcome = remove_module(&id).map_err(|e| format!("{e:#}"));
-                app.module_removed(outcome, now);
-                app.set_modules(list_modules());
+                self.app.module_removed(outcome, now);
+                self.app.set_modules(list_modules());
             }
             Effect::Mount(base) => {
                 let slot = skyward_vab::current_slot()?.context("not an A/B phone")?;

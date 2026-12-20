@@ -34,7 +34,7 @@ const AFTER: u32 = 300;
 const LONGEST: u32 = 3000;
 
 #[cfg(target_os = "android")]
-#[no_mangle]
+#[unsafe(no_mangle)]
 unsafe extern "C" fn main(_argc: libc::c_int, argv: *const *const libc::c_char, envp: *const *const libc::c_char) -> libc::c_int {
     unsafe {
         let fd = open_enforce();
