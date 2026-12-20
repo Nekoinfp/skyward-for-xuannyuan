@@ -11,6 +11,7 @@ use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// The driver every program on the phone reaches its neighbours through.
 const DEVICE: &str = "/dev/binder";
@@ -167,6 +168,59 @@ impl Binder {
             if let Some(reply) = self.take_in(&said[..heard], &mut waiting, true)? {
                 // What is still waiting to be told is told now: nothing
                 // asks the driver on this thread again for certain.
+                if !waiting.words.is_empty() {
+                    self.exchange(&mut waiting, &mut []).context("answer the driver")?;
+                }
+                return Ok(reply);
+            }
+        }
+    }
+
+    /// The same call as [`Binder::transact`], with the wait for the answer
+    /// held to `timeout`: a service that reaches its hardware through
+    /// something a recovery does not run never answers, and the driver would
+    /// otherwise hold the caller for tens of seconds before saying so.
+    pub fn transact_within(&self, handle: u32, code: u32, data: &impl Payload, timeout: Option<Duration>) -> Result<Reply<'_>> {
+        let payload = data.values();
+        let addresses = data.addresses();
+        let td = TransactionData {
+            target: handle as u64,
+            code,
+            flags: TF_ACCEPT_FDS,
+            data_size: payload.len() as u64,
+            offsets_size: (addresses.len() * 8) as u64,
+            buffer: payload.as_ptr() as u64,
+            offsets: addresses.as_ptr() as u64,
+            ..TransactionData::default()
+        };
+        let mut write = match addresses.is_empty() {
+            true => BC_TRANSACTION.to_ne_bytes().to_vec(),
+            false => BC_TRANSACTION_SG.to_ne_bytes().to_vec(),
+        };
+        write.extend_from_slice(bytes_of(&td));
+        if !addresses.is_empty() {
+            write.extend_from_slice(&data.pointed().to_ne_bytes());
+        }
+        let mut waiting = Waiting { words: write, replies: Vec::new() };
+        let mut said = [0u8; SAID_BYTES];
+        let mut sent = false;
+        loop {
+            // The call itself is handed over whatever the wait: the driver
+            // does not block while there is nothing for it to wait on. Only
+            // the wait for the answer is held to `timeout`, and only where
+            // there is nothing left to tell it: a reply owed to a call made on
+            // an object served here is what lets the driver go on, and waiting
+            // for it to speak first would wait for ever.
+            if sent
+                && waiting.words.is_empty()
+                && let Some(timeout) = timeout
+            {
+                wait_readable(self.file.as_raw_fd(), timeout)
+                    .with_context(|| format!("wait {timeout:?} for the answer to method {code}"))?;
+            }
+            let heard = self.exchange(&mut waiting, &mut said).context("send a call")?;
+            sent = true;
+            if let Some(reply) = self.take_in(&said[..heard], &mut waiting, true)? {
                 if !waiting.words.is_empty() {
                     self.exchange(&mut waiting, &mut []).context("answer the driver")?;
                 }
@@ -346,6 +400,26 @@ unsafe fn call(file: &File, request: u32, arg: *mut libc::c_void) -> Result<()> 
     }
 }
 
+/// Wait until `fd` has something to say, or `timeout` passes.
+fn wait_readable(fd: i32, timeout: Duration) -> Result<()> {
+    let millis = i32::try_from(timeout.as_millis()).unwrap_or(i32::MAX);
+    let mut pfd = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+    loop {
+        let ready = unsafe { libc::poll(&mut pfd, 1, millis) };
+        match ready {
+            0 => bail!("the service answered nothing within {timeout:?}"),
+            n if n > 0 => return Ok(()),
+            _ => {
+                let err = std::io::Error::last_os_error();
+                if err.kind() == std::io::ErrorKind::Interrupted {
+                    continue;
+                }
+                return Err(err).context("wait for the driver to have something to say");
+            }
+        }
+    }
+}
+
 /// An object in another process, held open until this goes out of scope.
 pub struct Handle<'a> {
     binder: &'a Binder,
@@ -365,6 +439,11 @@ impl<'a> Handle<'a> {
 
     pub fn transact(&self, code: u32, data: &impl Payload) -> Result<Reply<'a>> {
         self.binder.transact(self.handle, code, data)
+    }
+
+    /// The same call, with the wait for the answer held to `timeout`.
+    pub fn transact_within(&self, code: u32, data: &impl Payload, timeout: Option<Duration>) -> Result<Reply<'a>> {
+        self.binder.transact_within(self.handle, code, data, timeout)
     }
 }
 
