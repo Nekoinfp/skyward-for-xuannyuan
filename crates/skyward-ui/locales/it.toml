@@ -664,6 +664,7 @@ adb = "Debug adb"
 adb_note = "Se attivo, un computer ottiene tramite adb una shell di root su questo telefono, senza il blocco schermo. adb sideload funziona anche quando è disattivato."
 debugging = "Debug"
 about = "Informazioni"
+remember_password = "Remember the decrypt password"
 
 [reboot]
 to = "Riavvia in"
@@ -729,6 +730,7 @@ to_see_files = "Decripta per vedere i file del telefono"
 wrong_pattern = "Sequenza errata"
 wrong_password = "PIN o password errati"
 try_later = "Riprova più tardi"
+trying_kept = "Trying the screen lock kept from the last start"
 
 [decrypt.retry_in]
 one = "Riprova tra {n} secondo"

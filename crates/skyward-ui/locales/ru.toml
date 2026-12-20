@@ -669,6 +669,7 @@ adb = "Отладка по adb"
 adb_note = "Если включено, компьютер получает по adb оболочку root на этом телефоне без PIN-кода или пароля. adb sideload работает и когда отладка выключена."
 debugging = "Отладка"
 about = "Сведения"
+remember_password = "Remember the decrypt password"
 
 [reboot]
 to = "Перезагрузить в"
@@ -734,6 +735,7 @@ to_see_files = "Расшифруйте, чтобы увидеть файлы"
 wrong_pattern = "Неверный графический ключ"
 wrong_password = "Неверный PIN-код или пароль"
 try_later = "Повторите попытку позже"
+trying_kept = "Trying the screen lock kept from the last start"
 
 [decrypt.retry_in]
 one = "Повторите попытку через {n} секунду"

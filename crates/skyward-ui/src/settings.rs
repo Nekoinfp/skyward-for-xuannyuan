@@ -58,6 +58,11 @@ pub struct Settings {
     pub file_transfer: bool,
     /// A computer connected over USB gets a root shell over adb.
     pub adb: bool,
+    /// The screen lock is kept between starts, so the decrypt page does not
+    /// ask for it again. What was kept is not written here: it goes to the
+    /// recovery's own sealed file, which only this phone can open.
+    #[serde(default)]
+    pub remember_password: bool,
     /// The WLAN's switch is on, and the WLAN comes on again with the
     /// recovery.
     pub wlan: bool,
@@ -143,6 +148,7 @@ impl Settings {
             vibration: state.vibration,
             file_transfer: state.file_transfer,
             adb: state.adb,
+            remember_password: state.remember_password,
             wlan: state.wlan_on,
             install: Install { check_signature: state.check_signature, keep_recovery: state.keep_recovery },
             backup: Backup {
@@ -207,6 +213,7 @@ impl Settings {
         }
         state.file_transfer = self.file_transfer;
         state.adb = self.adb;
+        state.remember_password = self.remember_password;
         state.wlan_on = self.wlan;
         state.check_signature = self.install.check_signature;
         state.keep_recovery = self.install.keep_recovery;
@@ -353,6 +360,7 @@ mod tests {
             vibration: 0.4,
             file_transfer: false,
             adb: false,
+            remember_password: false,
             wlan_on: true,
             check_signature: true,
             keep_recovery: false,

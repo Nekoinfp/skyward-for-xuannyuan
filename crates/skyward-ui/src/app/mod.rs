@@ -532,6 +532,12 @@ pub enum Effect {
     /// Read the modules the data partition keeps, and show them, telling what
     /// it read with [`App::modules_read`].
     ListModules,
+    /// Take away the credential kept from an earlier start, so the decrypt
+    /// page asks for one again.
+    ForgetCredential,
+    /// Keep `credential` from this start on, so the decrypt page does not ask
+    /// for it again.
+    KeepCredential(String),
     /// Turn the module `id` on or off, telling how it went with
     /// [`App::module_changed`].
     ToggleModule { id: String, enable: bool },

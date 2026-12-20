@@ -654,6 +654,7 @@ adb = "adb 偵錯"
 adb_note = "開啟後，電腦無需螢幕鎖定密碼，即可透過 adb 以 root 權限操作本機。關閉後仍可使用 adb sideload。"
 debugging = "偵錯"
 about = "關於"
+remember_password = "記住解密密碼"
 
 [reboot]
 to = "重新啟動到"
@@ -719,6 +720,7 @@ to_see_files = "解密後可查看本機檔案"
 wrong_pattern = "圖案錯誤"
 wrong_password = "密碼錯誤"
 try_later = "請稍後再試"
+trying_kept = "正在嘗試上次記住的鎖屏密碼"
 
 [decrypt.retry_in]
 other = "請在 {n} 秒後再試"

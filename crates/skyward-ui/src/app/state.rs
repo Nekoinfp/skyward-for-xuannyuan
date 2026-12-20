@@ -251,6 +251,17 @@ pub struct State {
     /// network, and whether it shows.
     pub password: Line,
     pub show_password: bool,
+    /// Keep the screen lock between starts, so the decrypt page does not ask
+    /// for it again.
+    pub remember_password: bool,
+    /// The credential kept from an earlier start, where remembering is on and
+    /// one was kept: what the decrypt page opens the partition with without
+    /// asking. Never written to the settings file.
+    pub remembered: Option<String>,
+    /// What was just sent to the phone, held while it is checked: a credential
+    /// it turns down is not one to keep, so it is kept only once the owner's
+    /// own files have opened with it.
+    pub sent: Option<String>,
     /// The phone maker's update server is known, and the update page asks
     /// it.
     pub update_server: bool,
@@ -385,6 +396,9 @@ impl Default for State {
             adding: None,
             password: Line::default(),
             show_password: false,
+            remember_password: false,
+            remembered: None,
+            sent: None,
             update_server: false,
             check: Check::Idle,
             have: Have::Nothing,

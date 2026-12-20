@@ -1027,7 +1027,7 @@ fn log_mounted(mounted: &Opened) -> Result<()> {
 /// open goes to the kernel log with why. Where the phone's secure hardware
 /// still holds off tries at the screen lock asked for, as an earlier try
 /// was told, the page counts the rest of the wait down.
-fn show_closed(app: &mut App, closed: &[Closed], now: u64) -> Result<()> {
+fn show_closed(app: &mut App, closed: &[Closed], now: u64) -> Result<Option<String>> {
     use skyward_crypto::user::Lock;
     skyward_sys::kmsg(&format!("the users whose own files are still closed: {:?}", closed.iter().map(|c| c.user).collect::<Vec<_>>()))?;
     for c in closed {
@@ -1044,12 +1044,38 @@ fn show_closed(app: &mut App, closed: &[Closed], now: u64) -> Result<()> {
         (c.user, keys)
     });
     app.data_waiting(waiting);
+    // The owner's files are the only thing left shut, and a screen lock was
+    // kept from an earlier start: it is offered here, where the partition is
+    // open and the services that check it have come up, rather than at the
+    // start, where asking races them. Only once: a credential the phone turns
+    // down is not one to try again.
+    if let Some((user, keys)) = waiting
+        && user == 0
+        && let Some(code) = app.state.remembered.clone()
+    {
+        let _ = skyward_sys::kmsg("the owner's files are still shut; trying the kept screen lock");
+        app.state.data = skyward_ui::app::Data::Locked { user, keys, checking: true };
+        app.state.sent = Some(code.clone());
+        app.refresh();
+        app.pending_unlock = Some(code);
+    }
     if let Some((user, _)) = waiting
         && let Some(left) = decrypt::held_off(user)?
     {
         app.held_off(left, now);
     }
-    Ok(())
+    // The owner's files are the only thing left shut, and a screen lock was
+    // kept from an earlier start: it is offered here, where the partition is
+    // open and the services that check it have come up, rather than at the
+    // start, where asking races them.
+    let kept = match waiting {
+        Some((0, _)) if app.state.remember_password => app.state.remembered.clone(),
+        _ => None,
+    };
+    if kept.is_some() {
+        let _ = skyward_sys::kmsg("the owner's files are still shut; trying the kept screen lock");
+    }
+    Ok(kept)
 }
 
 /// What the file manager lists for a folder: its entries, folders and
@@ -1503,6 +1529,14 @@ impl<'a> Pages<'a> {
             }
         };
         app.take_settings(kept.held(), named);
+        // The screen lock an earlier start kept, where remembering is on: it
+        // is offered to the decrypt page, which opens the partition with it
+        // rather than asking for one. A credential sealed by a phone that is
+        // not this one does not open, and is none.
+        app.state.remembered = if app.state.remember_password { crate::remembered::load() } else { None };
+        if app.state.remember_password && app.state.remembered.is_none() {
+            let _ = skyward_sys::kmsg("remembering the decrypt screen lock is on, and none is kept");
+        }
         for what in missing {
             app.started_without(what);
         }
@@ -2668,7 +2702,12 @@ impl Pages<'_> {
                     log_mounted(mounted)?;
                 }
                 self.closed = opening.closed;
-                show_closed(&mut self.app, &self.closed, now)?;
+                // The kept screen lock, where one is: the page's own open
+                // asks for it, and this is the point the services that check
+                // it have come up.
+                if let Some(code) = show_closed(&mut self.app, &self.closed, now)? {
+                    self.unlock_with_kept(code)?;
+                }
                 follow_system_zone(&mut self.app, kept_time_zone()?.as_deref(), &self.info)?;
             }
             decrypt::Ended::Opened(Err(why)) => {
@@ -2684,7 +2723,8 @@ impl Pages<'_> {
             }
             decrypt::Ended::Unlocked { still: Ok(still), .. } => {
                 self.closed = still;
-                show_closed(&mut self.app, &self.closed, now)?;
+                // What was just answered by hand is not offered again.
+                let _ = show_closed(&mut self.app, &self.closed, now)?;
             }
             decrypt::Ended::Unlocked { user, still: Err(decrypt::NotOpened::Refused { how, at }) } => {
                 skyward_sys::kmsg(&format!("what was entered did not open the files of user {user}: {how}"))?;
@@ -2778,6 +2818,17 @@ impl Pages<'_> {
         }
         Ok(())
     }
+    /// Open the owner's files with the screen lock an earlier start kept: the
+    /// same job the page starts when one is typed, without the page being
+    /// asked. A credential the phone turns down is forgotten by the page,
+    /// which is told of it the same way it is told of a typed one.
+    fn unlock_with_kept(&mut self, code: String) -> Result<()> {
+        ensure!(self.decryptor.is_none(), "the data partition is being opened already");
+        let job = decrypt::Job::Unlock { closed: self.closed.clone(), user: 0, credential: code.into_bytes() };
+        self.decryptor = Some(Decryptor::start(job)?);
+        Ok(())
+    }
+
 }
 
 /// What comes in to the pages, and what they ask for in answer.
@@ -3080,6 +3131,22 @@ impl Pages<'_> {
             }
             // A partition that will not mount, or is in use, is the
             // page's to report; the recovery carries on.
+            // What the page keeps of the screen lock: the switch turned off
+            // takes the sealed file away, so a page that no longer promises to
+            // remember one is not leaving one on the phone.
+            Effect::ForgetCredential => {
+                self.app.state.remembered = None;
+                if let Err(e) = crate::remembered::forget() {
+                    let _ = skyward_sys::kmsg(&format!("the kept credential is not removed: {e:#}"));
+                }
+            }
+            Effect::KeepCredential(code) => match crate::remembered::save(&code) {
+                Ok(()) => self.app.state.remembered = Some(code),
+                Err(e) => {
+                    let _ = skyward_sys::kmsg(&format!("the screen lock is not kept: {e:#}"));
+                    self.app.state.remembered = None;
+                }
+            },
             Effect::ListModules => self.app.set_modules(list_modules()),
             Effect::ToggleModule { id, enable } => {
                 let outcome = toggle_module(&id, enable).map_err(|e| format!("{e:#}"));

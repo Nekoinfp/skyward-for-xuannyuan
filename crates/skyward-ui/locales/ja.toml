@@ -654,6 +654,7 @@ adb = "adb デバッグ"
 adb_note = "オンにすると、画面ロックを入力しなくても、パソコンから adb でこのデバイスの root シェルを使えます。オフでも adb sideload は使えます。"
 debugging = "デバッグ"
 about = "情報"
+remember_password = "Remember the decrypt password"
 
 [reboot]
 to = "再起動先"
@@ -719,6 +720,7 @@ to_see_files = "復号するとデバイス内のファイルを表示できま�
 wrong_pattern = "パターンが正しくありません"
 wrong_password = "PIN またはパスワードが正しくありません"
 try_later = "しばらくしてからもう一度お試しください"
+trying_kept = "Trying the screen lock kept from the last start"
 
 [decrypt.retry_in]
 other = "{n} 秒後にもう一度お試しください"

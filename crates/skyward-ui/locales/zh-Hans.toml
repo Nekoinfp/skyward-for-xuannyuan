@@ -654,6 +654,7 @@ adb = "adb 调试"
 adb_note = "开启后，电脑无需锁屏密码，即可通过 adb 以 root 权限操作本机。关闭后仍可使用 adb sideload。"
 debugging = "调试"
 about = "关于"
+remember_password = "记住解密密码"
 
 [reboot]
 to = "重启到"
@@ -719,6 +720,7 @@ to_see_files = "解密后可查看本机文件"
 wrong_pattern = "图案错误"
 wrong_password = "密码错误"
 try_later = "请稍后重试"
+trying_kept = "正在尝试上次记住的锁屏密码"
 
 [decrypt.retry_in]
 other = "请在 {n} 秒后重试"

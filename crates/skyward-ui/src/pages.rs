@@ -392,8 +392,13 @@ pub fn settings(cx: &Ctx) -> Frame {
     let general = widgets::list(&mut c, t, f, y, &[
         Row::new(l.pick(texts::page::LANGUAGE)).icon(BLUE, Icon::Globe).trail(Trail::Value(l.name())),
         Row::new(l.pick(texts::page::TIME_ZONE)).icon(ORANGE, Icon::Clock).trail(Trail::Value(s.zone_name())),
+        // The screen lock kept between starts, so the decrypt page does not
+        // ask for it again. What it is worth is said on that page, where the
+        // credential is typed.
+        Row::new(l.pick(texts::settings::REMEMBER_PASSWORD)).icon(SLATE, Icon::Shield).trail(Trail::Switch(s.remember_password)),
     ]);
-    out.extend(hits(&general.rows, &[Action::Open(Screen::Language), Action::Open(Screen::TimeZone)]));
+    out.extend(hits(&general.rows[..2], &[Action::Open(Screen::Language), Action::Open(Screen::TimeZone)]));
+    out.push(Hit { rect: general.rows[2], action: Action::Toggle(Switch::RememberPassword) });
     y = widgets::section(&mut c, t, f, general.bottom, "USB");
     let usb = widgets::list(&mut c, t, f, y, &[Row::new(l.pick(texts::settings::FILE_TRANSFER)).icon(BLUE, Icon::Usb).trail(Trail::Switch(s.file_transfer))]);
     out.extend(hits(&usb.rows, &[Action::Toggle(Switch::FileTransfer)]));
@@ -753,8 +758,14 @@ fn code(cx: &Ctx, mut c: Canvas, user: u32, keys: Keys, checking: bool) -> Frame
         (false, user) => texts::decrypt::enter_lock_of(l, user),
     };
     let held_off = matches!(s.turned_down, Some(TurnedDown::Wait { .. }));
+    // A lock that is being checked without anyone having typed it is the one
+    // an earlier start kept: the page says so, since it opened by itself.
+    let kept = checking && s.sent.is_some() && s.sent == s.remembered;
     let takes = !checking && !held_off;
     let (note, ink) = match s.turned_down {
+        // A lock being checked that nobody typed is the one kept from the
+        // last start: the page opened by itself, and says so.
+        _ if kept => (l.pick(texts::decrypt::TRYING_KEPT).to_string(), t.pal.subtitle),
         _ if checking => (l.pick(texts::decrypt::CHECKING).to_string(), t.pal.subtitle),
         None => (l.pick(texts::decrypt::TO_SEE_FILES).to_string(), t.pal.subtitle),
         Some(TurnedDown::Wrong) if keys == Keys::Pattern => (l.pick(texts::decrypt::WRONG_PATTERN).to_string(), t.pal.danger),

@@ -39,6 +39,9 @@ pub enum Switch {
     KeepBackups,
     /// Leave the second system when a factory reset keeps files.
     KeepSystems,
+    /// Keep the screen lock between starts, so the decrypt page does not ask
+    /// for it again.
+    RememberPassword,
 }
 
 /// A log the logs page exports.

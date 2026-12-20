@@ -102,6 +102,20 @@ impl App {
     /// those of `waiting`, the user and the control their screen lock is
     /// answered with, still closed.
     pub fn data_waiting(&mut self, waiting: Option<(u32, Keys)>) {
+        // The owner's own files are open: a credential sent and taken is one
+        // the page may keep, and one the phone turned down is not.
+        // The owner is user 0, and the owner's own files are the ones the
+        // page asks for a screen lock to open.
+        let opened_owner = match &waiting {
+            None => true,
+            Some((user, _)) => *user != 0,
+        };
+        if opened_owner
+            && self.state.remember_password
+            && let Some(code) = self.state.sent.take()
+        {
+            self.state.remembered = Some(code);
+        }
         self.state.data = match waiting {
             Some((user, keys)) => Data::Locked { user, keys, checking: false },
             None => Data::Open,
@@ -126,6 +140,9 @@ impl App {
     /// length of is counted down, with nothing entered meanwhile. Any other
     /// failure is shown as it says itself.
     pub fn unlock_failed(&mut self, why: NotUnlocked, now: u64) {
+        // What the phone turned down is not kept, and a kept credential it
+        // turned down is forgotten: the page asks for one again.
+        self.state.sent = None;
         if let Data::Locked { checking, .. } = &mut self.state.data {
             *checking = false;
         }
@@ -245,6 +262,9 @@ impl App {
     pub(super) fn unlock(&mut self, code: String) -> Vec<Effect> {
         let Data::Locked { user, keys, .. } = self.state.data else { unreachable!("only a screen lock waiting takes what is entered") };
         self.state.data = Data::Locked { user, keys, checking: true };
+        // Held while it is checked: what the phone turns down is not kept, so
+        // the keeping waits for the owner's files to open with it.
+        self.state.sent = Some(code.clone());
         self.refresh();
         vec![Effect::Unlock { user, code }]
     }

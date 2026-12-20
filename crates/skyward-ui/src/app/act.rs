@@ -89,6 +89,7 @@ impl App {
                     Switch::ShowPassword => &mut self.state.show_password,
                     Switch::KeepBackups => &mut self.state.keep_backups,
                     Switch::KeepSystems => &mut self.state.keep_systems,
+                    Switch::RememberPassword => &mut self.state.remember_password,
                     Switch::Wlan | Switch::SystemTimeZone => unreachable!("the switch is turned above"),
                 };
                 *on = !*on;
@@ -97,6 +98,12 @@ impl App {
                 match switch {
                     Switch::FileTransfer => return vec![Effect::FileTransfer(now_on)],
                     Switch::Adb => return vec![Effect::Adb(now_on)],
+                    // A credential the page no longer promises to remember is
+                    // not one to leave sealed on the phone.
+                    Switch::RememberPassword if !now_on => {
+                        self.state.remembered = None;
+                        return vec![Effect::ForgetCredential];
+                    }
                     _ => {}
                 }
             }

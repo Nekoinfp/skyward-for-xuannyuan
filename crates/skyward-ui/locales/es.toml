@@ -664,6 +664,7 @@ adb = "Depuración adb"
 adb_note = "Si está activada, una computadora obtiene por adb una shell de root en este teléfono, sin el bloqueo de pantalla. adb sideload funciona también si está desactivada."
 debugging = "Depuración"
 about = "Acerca de"
+remember_password = "Remember the decrypt password"
 
 [reboot]
 to = "Reiniciar en"
@@ -729,6 +730,7 @@ to_see_files = "Descifra para ver los archivos del teléfono"
 wrong_pattern = "Patrón incorrecto"
 wrong_password = "PIN o contraseña incorrectos"
 try_later = "Inténtalo de nuevo más tarde"
+trying_kept = "Trying the screen lock kept from the last start"
 
 [decrypt.retry_in]
 one = "Inténtalo de nuevo en {n} segundo"

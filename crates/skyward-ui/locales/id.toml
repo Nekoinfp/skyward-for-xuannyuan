@@ -654,6 +654,7 @@ adb = "Proses debug adb"
 adb_note = "Jika aktif, komputer mendapat shell root di ponsel ini melalui adb tanpa kunci layar. adb sideload tetap berfungsi saat nonaktif."
 debugging = "Proses debug"
 about = "Tentang"
+remember_password = "Remember the decrypt password"
 
 [reboot]
 to = "Mulai ulang ke"
@@ -719,6 +720,7 @@ to_see_files = "Dekripsi untuk melihat file ponsel"
 wrong_pattern = "Pola salah"
 wrong_password = "PIN atau sandi salah"
 try_later = "Coba lagi nanti"
+trying_kept = "Trying the screen lock kept from the last start"
 
 [decrypt.retry_in]
 other = "Coba lagi dalam {n} detik"

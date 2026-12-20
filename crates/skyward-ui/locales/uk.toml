@@ -669,6 +669,7 @@ adb = "Налагодження adb"
 adb_note = "Коли ввімкнено, комп’ютер отримує через adb оболонку root на цьому телефоні без розблокування екрана. adb sideload працює і тоді, коли налагодження вимкнено."
 debugging = "Налагодження"
 about = "Відомості"
+remember_password = "Remember the decrypt password"
 
 [reboot]
 to = "Перезапустити в"
@@ -734,6 +735,7 @@ to_see_files = "Розшифруйте, щоб побачити файли те�
 wrong_pattern = "Неправильний ключ розблокування"
 wrong_password = "Неправильний PIN-код або пароль"
 try_later = "Спробуйте пізніше"
+trying_kept = "Trying the screen lock kept from the last start"
 
 [decrypt.retry_in]
 one = "Спробуйте ще раз через {n} секунду"
