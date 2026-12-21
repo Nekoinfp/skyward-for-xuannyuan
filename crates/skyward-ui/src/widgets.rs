@@ -3920,11 +3920,3 @@ mod tests {
         assert!(last.iter().all(|&v| v == 0), "the sprite ends with empty rows, not with a cut");
     }
 }
-
-#[cfg(test)]
-mod zz {
-    #[test]
-    fn probe() {
-        println!("{}", crate::zzprobe::report());
-    }
-}
