@@ -1,4 +1,5 @@
-use ab_glyph::{Font, FontRef, GlyphId, PxScale, ScaleFont, VariableFont};
+use ab_glyph::{point, Font, FontRef, GlyphId, OutlineCurve, PxScale, Rect, ScaleFont, VariableFont};
+use ab_glyph_rasterizer::Rasterizer;
 use anyhow::{anyhow, Result};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -31,6 +32,13 @@ pub(crate) struct Ink {
 /// Glyphs are drawn this many positions to a pixel each way, and their
 /// ink kept for each.
 pub(crate) const SUBPIXELS: f32 = 4.0;
+
+/// How many pixels of room each way a glyph's ink is drawn with past its own
+/// bounds. A curve reaching even a hair outside them - as a y's tail does at
+/// three quarters of a pixel - is left out of the winding by the rasterizer,
+/// which draws the letter as the hole in a filled box; one pixel of room
+/// keeps every curve in.
+const ROOM: u32 = 1;
 
 /// So many glyph inks at the most are kept; past that, they are drawn
 /// anew.
@@ -74,19 +82,45 @@ impl Face {
             return ink.clone();
         }
         let at = ab_glyph::point(qx as f32 / SUBPIXELS, qy as f32 / SUBPIXELS);
-        let ink = self.font.outline_glyph(id.with_scale_and_position(scale, at)).map(|og| {
-            let b = og.px_bounds();
-            let (w, h) = (b.width() as u32, b.height() as u32);
-            let mut cov = vec![0u8; (w * h) as usize];
-            og.draw(|gx, gy, c| cov[(gy * w + gx) as usize] = (c.clamp(0.0, 1.0) * 255.0).round() as u8);
-            Rc::new(Ink { x: b.min.x as i32, y: b.min.y as i32, w, h, cov })
-        });
+        let ink = self
+            .font
+            .outline_glyph(id.with_scale_and_position(scale, at))
+            .map(|og| Rc::new(self.draw_ink(id, scale, at, og.px_bounds())));
         let mut known = self.known.borrow_mut();
         if known.glyphs.len() >= GLYPHS_KEPT {
             known.glyphs.clear();
         }
         known.glyphs.insert(key, ink.clone());
         ink
+    }
+
+    /// The ink of `id` drawn at `scale` and `at`, in a box [`ROOM`] pixels
+    /// larger than `b`, its own bounds, each way: `b` is the bounds rounded
+    /// out, and a curve reaching even a hair past it - as a y's tail does at
+    /// three quarters of a pixel, where it swings out a sixteenth of one - is
+    /// left out of the winding, so that the letter comes out as the hole in a
+    /// filled box instead of as itself. Drawn with room to spare, every curve
+    /// is counted and the coverage is the ink's own.
+    fn draw_ink(&self, id: GlyphId, scale: PxScale, at: ab_glyph::Point, b: Rect) -> Ink {
+        let outline = self.font.outline(id).expect("an outlined glyph has an outline");
+        let bleed = ROOM as i32;
+        let (w, h) = (b.width() as u32 + 2 * ROOM, b.height() as u32 + 2 * ROOM);
+        let mut rasterizer = Rasterizer::new(w as usize, h as usize);
+        // The curve points as ab_glyph draws them: scaled about the pen and
+        // moved into the box, which starts `bleed` pixels up and left of the
+        // glyph's own.
+        let (kx, ky) = (scale.x / self.height, scale.y / self.height);
+        let to_box = |p: ab_glyph::Point| point(p.x * kx + at.x - b.min.x + bleed as f32, p.y * -ky + at.y - b.min.y + bleed as f32);
+        for curve in &outline.curves {
+            match curve {
+                OutlineCurve::Line(a, c) => rasterizer.draw_line(to_box(*a), to_box(*c)),
+                OutlineCurve::Quad(a, c1, c) => rasterizer.draw_quad(to_box(*a), to_box(*c1), to_box(*c)),
+                OutlineCurve::Cubic(a, c1, c2, c) => rasterizer.draw_cubic(to_box(*a), to_box(*c1), to_box(*c2), to_box(*c)),
+            }
+        }
+        let mut cov = vec![0u8; (w * h) as usize];
+        rasterizer.for_each_pixel(|i, v| cov[i] = (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+        Ink { x: b.min.x as i32 - bleed, y: b.min.y as i32 - bleed, w, h, cov }
     }
 
     /// ab_glyph scales by ascent-minus-descent; the UI sizes text by the em,
@@ -360,5 +394,36 @@ mod tests {
         let (top, bottom) = f.heading.line(em);
         assert!((ink_bottom - ink_top - 47.0).abs() <= 2.0, "ink {ink_top}..{ink_bottom}");
         assert!((bottom - top - 69.0).abs() <= 2.0, "line {top}..{bottom}");
+    }
+
+    /// A glyph's ink is as much of the page at every quarter of a pixel it can
+    /// be drawn on: only where it falls within the pixel changes, not how much
+    /// of it there is. A y at three quarters of a pixel right of a whole one
+    /// was the case that broke this: the rasterizer left its tail out of the
+    /// winding and inked the letter as the hole in a filled box, near twice
+    /// the ink, which the About page laid over its field as a pale block.
+    #[test]
+    fn a_glyphs_ink_is_as_much_of_the_page_at_every_subpixel_position() {
+        let f = bundled();
+        // The About wordmark's size.
+        let em = 37.8 * 3.75;
+        let face = &f.display;
+        let scale = face.scale(em);
+        for ch in "Skyward".chars() {
+            let mut areas = Vec::new();
+            for qy in 0..4u8 {
+                for qx in 0..4u8 {
+                    let Some(ink) = face.ink_of(face.font.glyph_id(ch), scale, qx, qy) else { continue };
+                    areas.push((qx, qy, ink.cov.iter().map(|&v| v as u64).sum::<u64>()));
+                }
+            }
+            let least = areas.iter().map(|a| a.2).min().expect("a drawn glyph has ink");
+            let most = areas.iter().map(|a| a.2).max().unwrap();
+            let (qx, qy, _) = *areas.iter().max_by_key(|a| a.2).unwrap();
+            assert!(
+                most as f32 <= least as f32 * 1.05,
+                "{ch:?} holds {most} of ink at ({qx},{qy}) and only {least} elsewhere: its box is inked as a whole"
+            );
+        }
     }
 }

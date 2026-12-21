@@ -2692,7 +2692,7 @@ pub fn wordmark(t: &Theme, f: &Fonts, text: &str, cap_top: f32, px: f32) -> Spri
     // The sprite reaches as far below the baseline as the ink really goes,
     // not as far as the face's descent says: a tail may hang below the
     // descent the face names, and a sprite that stops at the metric cuts it.
-    let below = face.lowest_ink(text, px).max(-face.line(px).1);
+    let below = face.lowest_ink(text, px).max(face.line(px).1);
     let height = (baseline - top + below + pad).ceil();
     Sprite::capture(left, top, (w + pad * 2.0).ceil() as u32, height as u32, |c, dx, dy| {
         c.text(face, text, x + dx, baseline + dy, px, Rgba::rgb(0, 0, 0), None);
@@ -2723,8 +2723,9 @@ fn hero_line(t: &Theme, f: &Fonts, text: &str, below: f32) -> Sprite {
     // As with the wordmark, the sprite reaches the face's own descent below
     // the baseline: a line with a descender in it would otherwise have the
     // descender cut off and the cut edge inked as if it were the letter's.
+    // The descent is positive, being how far below the baseline it reaches.
     let (_, descent) = f.body.line(px);
-    let height = (base - top - descent + m.dp(2.0)).ceil();
+    let height = (base - top + descent + m.dp(2.0)).ceil();
     Sprite::capture(left, top, (w + m.dp(4.0)).ceil() as u32, height as u32, |c, dx, dy| {
         c.text(&f.body, text, (m.w as f32 - w) / 2.0 + dx, base + dy, px, Rgba::rgb(0, 0, 0), None);
     })
@@ -3898,6 +3899,7 @@ mod tests {
             assert!(small.is_empty(), "too long for their place in {l:?}: {small:?}");
         }
     }
+
 
     /// The wordmark's own coverage, read back row by row: a row that is
     /// covered across its whole width is not lettering, it is a cut edge.
