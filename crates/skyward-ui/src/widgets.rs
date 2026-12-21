@@ -2683,9 +2683,19 @@ pub fn wordmark(t: &Theme, f: &Fonts, text: &str, cap_top: f32, px: f32) -> Spri
     let w = Canvas::new(0, 0).text_width(face, text, px);
     let x = (t.m.w as f32 - w) / 2.0;
     let pad = t.m.dp(4.0);
+    // The sprite reaches as far below the baseline as the face's own descent,
+    // not a guessed share of the height: a y's tail hangs below the baseline,
+    // and a sprite that stops above it cuts the tail off - the cut edge is
+    // inked as if it were the letter's, and reads as a pale block.
+    let baseline = cap_top + face.cap(px);
     let (left, top) = (x - pad, cap_top - px * 0.4);
-    Sprite::capture(left, top, (w + pad * 2.0).ceil() as u32, (px * 1.6).ceil() as u32, |c, dx, dy| {
-        c.text(face, text, x + dx, cap_top + face.cap(px) + dy, px, Rgba::rgb(0, 0, 0), None);
+    // The sprite reaches as far below the baseline as the ink really goes,
+    // not as far as the face's descent says: a tail may hang below the
+    // descent the face names, and a sprite that stops at the metric cuts it.
+    let below = face.lowest_ink(text, px).max(-face.line(px).1);
+    let height = (baseline - top + below + pad).ceil();
+    Sprite::capture(left, top, (w + pad * 2.0).ceil() as u32, height as u32, |c, dx, dy| {
+        c.text(face, text, x + dx, baseline + dy, px, Rgba::rgb(0, 0, 0), None);
     })
 }
 
@@ -2710,7 +2720,12 @@ fn hero_line(t: &Theme, f: &Fonts, text: &str, below: f32) -> Sprite {
     let w = Canvas::new(0, 0).text_width(&f.body, text, px);
     let base = m.dp(296.3) + f.body.cap(px) + below;
     let (left, top) = ((m.w as f32 - w) / 2.0 - m.dp(2.0), base - px * 1.2);
-    Sprite::capture(left, top, (w + m.dp(4.0)).ceil() as u32, (px * 1.6).ceil() as u32, |c, dx, dy| {
+    // As with the wordmark, the sprite reaches the face's own descent below
+    // the baseline: a line with a descender in it would otherwise have the
+    // descender cut off and the cut edge inked as if it were the letter's.
+    let (_, descent) = f.body.line(px);
+    let height = (base - top - descent + m.dp(2.0)).ceil();
+    Sprite::capture(left, top, (w + m.dp(4.0)).ceil() as u32, height as u32, |c, dx, dy| {
         c.text(&f.body, text, (m.w as f32 - w) / 2.0 + dx, base + dy, px, Rgba::rgb(0, 0, 0), None);
     })
 }
@@ -3304,7 +3319,7 @@ mod tests {
 
     #[test]
     fn the_network_details_icons_stand_in_the_middle_of_their_place() {
-        let t = Theme::light(1200, 2608, 3.0);
+    let t = Theme::light(1200, 2608, 3.0);
         for icon in [Outline::Info, Outline::Wifi, Outline::Speed, Outline::Signal, Outline::Shield, Outline::Address, Outline::Mask, Outline::Router] {
             let mut c = Canvas::new(200, 200);
             c.clear(Rgba::rgb(255, 255, 255));
@@ -3882,5 +3897,34 @@ mod tests {
             let small: Vec<(String, f32)> = crate::canvas::take_watched().smaller.into_iter().filter(|(_, part)| *part < 0.7).collect();
             assert!(small.is_empty(), "too long for their place in {l:?}: {small:?}");
         }
+    }
+
+    /// The wordmark's own coverage, read back row by row: a row that is
+    /// covered across its whole width is not lettering, it is a cut edge.
+    #[test]
+    fn the_wordmark_has_no_row_covered_across_its_whole_width() {
+        let dir = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../resources/fonts"));
+        let f = Fonts::load(dir.join("MiSansVF.ttf"), 0, dir.join("KirkMono-Regular.ttf")).unwrap();
+        let t = Theme::light(1200, 2608, 3.0);
+        let s = wordmark(&t, &f, "Skyward", t.m.dp(233.7), t.m.dp(37.8));
+        let w = s.w as usize;
+        assert!(w > 0 && s.h > 0, "the wordmark has a size");
+        for row in 0..s.h as usize {
+            let line = &s.cov[row * w..(row + 1) * w];
+            let inked = line.iter().filter(|&&v| v > 0).count();
+            assert!(inked < w, "row {row} of {} is covered across all {w} columns", s.h);
+        }
+        // And the last row has nothing in it at all: the tail ends before the
+        // sprite does, rather than being cut by it.
+        let last = &s.cov[(s.h as usize - 1) * w..];
+        assert!(last.iter().all(|&v| v == 0), "the sprite ends with empty rows, not with a cut");
+    }
+}
+
+#[cfg(test)]
+mod zz {
+    #[test]
+    fn probe() {
+        println!("{}", crate::zzprobe::report());
     }
 }

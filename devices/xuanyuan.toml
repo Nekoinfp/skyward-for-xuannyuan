@@ -150,13 +150,6 @@ registers = [
 user = "root"
 groups = ["root", "nfc"]
 
-[[service]]
-path = "/system/bin/se_omapi"
-libraries = ["/system/lib64", "/vendor/lib64"]
-ready_service = "android.se.omapi.ISecureElementService/default"
-user = "root"
-groups = ["root", "system"]
-
 # Run as root rather than vendor_thales_weaver: an account name the recovery
 # cannot resolve would stop every service after it.
 [[service]]

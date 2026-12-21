@@ -120,6 +120,20 @@ impl Face {
         (-self.font.ascent_unscaled() * k, -self.font.descent_unscaled() * k)
     }
 
+    /// How far below the baseline the ink of `text` reaches, as a positive
+    /// number: from the glyph outlines, not from the face's descent, which is
+    /// only a metric and may sit above a tail.
+    pub fn lowest_ink(&self, text: &str, em_px: f32) -> f32 {
+        let mut low = 0.0f32;
+        for ch in text.chars() {
+            let glyph = self.font.glyph_id(ch).with_scale_and_position(self.scale(em_px), ab_glyph::point(0.0, 0.0));
+            if let Some(og) = self.font.outline_glyph(glyph) {
+                low = low.max(og.px_bounds().max.y);
+            }
+        }
+        low
+    }
+
     /// Height of a capital letter above the baseline, for Latin lettering
     /// placed by its cap line.
     pub fn cap(&self, em_px: f32) -> f32 {

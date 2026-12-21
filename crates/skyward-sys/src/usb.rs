@@ -46,6 +46,9 @@ pub fn set_mtp(on: bool) {
 /// Ask init for `config` and wait until it is in place. Going to "none"
 /// also waits for adbd to be gone, so its function is free.
 pub fn set(config: &str, timeout: Duration) -> Result<()> {
+    if config != "none" && prop("sys.usb.state").as_deref() == Some(config) {
+        return Ok(());
+    }
     set_prop("sys.usb.config", config)?;
     wait_prop("sys.usb.state", config, timeout)?;
     if config == "none" {
@@ -66,6 +69,25 @@ pub fn set(config: &str, timeout: Duration) -> Result<()> {
 /// last line writes whatever is asked for then as the port's state, before
 /// the port is set up.
 pub fn switch(config: &str, timeout: Duration) -> Result<()> {
+    let serving = prop("sys.usb.state").unwrap_or_default();
+    if serving == config {
+        return Ok(());
+    }
+    // A port that only gains a function is asked for the new configuration
+    // directly. adb and mtp,adb both serve the adb function, so turning file
+    // transfer on adds one beside it: going through "none" for that would stop
+    // adbd, and adbd's going clears the MTP function's readiness with it
+    // (skyward-mtp.rc), which nothing sets again - the rule binding the port
+    // would never fire and the port would stay unbound. Only a function that
+    // has to come off needs the port taken down.
+    let (have, want) = (functions_of(&serving), functions_of(config));
+    if config != "none" && !serving.is_empty() && have.iter().all(|function| want.contains(function)) {
+        return hand_over(config, timeout);
+    }
+    // A port that holds nothing already is not asked for "none" again: init
+    // would run its rule for "none" once more, after `config` is asked for,
+    // and the rule's last line writes whatever is asked for then as the
+    // port's state, before the port is set up.
     let holds_nothing = [prop("sys.usb.config"), prop("sys.usb.state")].iter().all(|held| held.as_deref() == Some("none"));
     if !holds_nothing {
         set("none", timeout)?;
@@ -73,11 +95,20 @@ pub fn switch(config: &str, timeout: Duration) -> Result<()> {
     if config == "none" {
         return Ok(());
     }
-    // The port is unbound now, and the configuration asked for is bound by an
-    // init rule that waits for the programs behind it: where one of those is
-    // not ready within the wait, the port stays unbound and the phone is
-    // unreachable with nothing on screen to say so. adb needs only adbd, which
-    // is up by then, so the port falls back to it rather than being left dead.
+    hand_over(config, timeout)
+}
+
+/// The functions a configuration names, in the order it names them.
+fn functions_of(config: &str) -> Vec<&str> {
+    config.split(',').filter(|function| !function.is_empty()).collect()
+}
+
+/// Ask init for `config`; where it does not come, put the port back on what it
+/// offers without it. The port is unbound by then, and init binds the
+/// configuration asked for only once the programs behind it are ready: where
+/// one is not ready within the wait, the phone would be left unreachable with
+/// nothing on screen to say so. adb needs only adbd, which is up by then.
+fn hand_over(config: &str, timeout: Duration) -> Result<()> {
     match set(config, timeout) {
         Ok(()) => Ok(()),
         Err(e) => {

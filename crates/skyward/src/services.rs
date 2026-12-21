@@ -101,12 +101,13 @@ pub fn start(programs: &[Started], libraries: Option<&Path>) -> Result<()> {
         }
         let waiting = s.clone();
         let name = Path::new(&s.path).file_name().map_or_else(|| s.path.clone(), |n| n.to_string_lossy().into_owned());
+        let path = s.path.clone();
         if let Err(e) = thread::Builder::new().name(name).spawn(move || supervise(&s, &who, &given)).context("start a supervising thread") {
-            let _ = skyward_sys::kmsg(&format!("{} has no supervising thread: {e:#}", s.path));
+            let _ = skyward_sys::kmsg(&format!("{path} has no supervising thread: {e:#}"));
             continue;
         }
         if let Err(e) = ready(&waiting) {
-            let _ = skyward_sys::kmsg(&format!("{} is not ready: {e:#}", s.path));
+            let _ = skyward_sys::kmsg(&format!("{path} is not ready: {e:#}"));
         }
     }
     Ok(())
