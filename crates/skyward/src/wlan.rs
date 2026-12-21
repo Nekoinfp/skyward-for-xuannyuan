@@ -800,12 +800,12 @@ fn place(file: &Firmware) -> Result<()> {
     let bytes = match &file.partition {
         None => held(Path::new(&file.path)).with_context(|| format!("read {}", file.path))?,
         Some(partition) => {
-            let at = Path::new(PARTITIONS).join(partition);
-            fs::create_dir_all(&at).with_context(|| format!("make {}", at.display()))?;
-            skyward_block::mount::mount_ro(&Path::new(skyward_block::BY_NAME).join(partition), &at)?;
-            let read = held(&at.join(&file.path)).with_context(|| format!("read {} on {partition}", file.path));
-            skyward_block::mount::umount(&at)?;
-            read?
+            // Mounted where and as the phone's own table mounts it, which is
+            // where the configuration's [partitions] has it already: a second
+            // mount of the same device is refused while one is there, and
+            // that is how the WLAN came up saying it had not.
+            let at = skyward_block::fstab::mount(partition)?;
+            held(&at.join(&file.path)).with_context(|| format!("read {} on {partition}", file.path))?
         }
     };
     match bytes {

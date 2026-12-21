@@ -109,7 +109,12 @@ pub fn pin() -> Result<()> {
                 std::thread::sleep(Duration::from_millis(50));
             }
         } else {
-            skyward_sys::kmsg("the key service is not running yet; waiting for it to register with these values")?;
+            // It has not started yet, so it reads these values as it starts:
+            // there is nothing to restart, and waiting for one would be
+            // waiting for a process that is not coming.
+            skyward_sys::kmsg("the key service has not started yet; it reads these values as it starts")?;
+            PINNED.store(true, Ordering::SeqCst);
+            return Ok(());
         }
         let binder = skyward_binder::driver::Binder::open().context("open the key driver after the restart")?;
         let until = Instant::now() + Duration::from_secs(10);

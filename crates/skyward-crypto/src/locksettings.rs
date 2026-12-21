@@ -2,8 +2,9 @@
 //! user. Among them is which of the protectors the phone keeps for a user
 //! is the one that user's own credential opens.
 
-use anyhow::{Context, Result};
-use std::path::Path;
+use anyhow::{bail, Context, Result};
+use std::fs;
+use std::path::{Path, PathBuf};
 
 /// Where the phone keeps them.
 pub const DATABASE: &str = "/data/system/locksettings.db";
@@ -17,6 +18,13 @@ const CURRENT_PROTECTOR: &str = "sp-handle";
 /// after it.
 const NO_PROTECTOR: i64 = 0;
 
+/// The database file's own name, as the copy is named.
+const NAME: &str = "locksettings.db";
+/// What SQLite puts after a database's name for its write-ahead log, and for
+/// the shared memory the log is read through.
+const WAL: &str = "-wal";
+const SHM: &str = "-shm";
+
 /// Which protector `user`'s own credential opens, named as its files are.
 /// A phone that recorded none for this user gives nothing.
 pub fn current_protector(database: &Path, user: u32) -> Result<Option<String>> {
@@ -25,6 +33,78 @@ pub fn current_protector(database: &Path, user: u32) -> Result<Option<String>> {
         .parse()
         .with_context(|| format!("{} records user {user}'s protector as {recorded:?}", database.display()))?;
     Ok((id != NO_PROTECTOR).then(|| crate::user::protector_name(id)))
+}
+
+/// A writable copy of a phone's lock settings, and of the log beside them.
+struct Copy {
+    /// The folder holding both, taken away again when this is dropped.
+    folder: PathBuf,
+    db: PathBuf,
+}
+
+impl Copy {
+    /// Copy `database` and, where the phone kept them, its `-wal` and `-shm`
+    /// files, into a folder of their own under /tmp. The copy is checkpointed
+    /// once so that what the log holds is folded into the database file
+    /// itself: from then on a plain read of the copy sees the newest value
+    /// even though `immutable=1` keeps SQLite from looking at a log at all.
+    fn of(database: &Path) -> Result<Copy> {
+        let folder = scratch_folder()?;
+        let db = folder.join(NAME);
+        fs::copy(database, &db).with_context(|| format!("copy {} to {}", database.display(), db.display()))?;
+        for tail in [WAL, SHM] {
+            let from = beside(database, tail);
+            if from.is_file() {
+                let to = beside(&db, tail);
+                fs::copy(&from, &to).with_context(|| format!("copy {} to {}", from.display(), to.display()))?;
+            }
+        }
+        let copy = Copy { folder, db };
+        copy.fold_the_log_in().with_context(|| format!("fold the log of {} into its copy", database.display()))?;
+        Ok(copy)
+    }
+
+    /// Open the copy read-write once, so that SQLite replays whatever the log
+    /// holds and writes it into the database file, then close it: the read
+    /// that follows can then use `immutable=1`, which is what keeps this from
+    /// writing anything else.
+    fn fold_the_log_in(&self) -> Result<()> {
+        let db = rusqlite::Connection::open(&self.db).context("open the copy of the lock settings")?;
+        // Reading one row makes SQLite recover the log. It is thrown away:
+        // what matters is the work of recovery, which the file keeps.
+        let _ = db.query_row("SELECT count(*) FROM locksettings", [], |row| row.get::<_, i64>(0));
+        drop(db);
+        Ok(())
+    }
+}
+
+impl Drop for Copy {
+    fn drop(&mut self) {
+        // Whatever went wrong above, nothing of the copy outlives this read:
+        // it holds the phone's lock settings.
+        let _ = fs::remove_dir_all(&self.folder);
+    }
+}
+
+/// A folder of this process's own to copy the lock settings into.
+fn scratch_folder() -> Result<PathBuf> {
+    let base = std::env::temp_dir();
+    for n in 0..32u32 {
+        let at = base.join(format!("skyward-locksettings-{}-{n}", std::process::id()));
+        match fs::create_dir(&at) {
+            Ok(()) => return Ok(at),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(e) => return Err(e).with_context(|| format!("make {}", at.display())),
+        }
+    }
+    bail!("no folder under {} could be made for a copy of the lock settings", base.display())
+}
+
+/// `database`'s sibling with `tail` after its name, as SQLite names a log.
+fn beside(database: &Path, tail: &str) -> PathBuf {
+    let mut name = database.as_os_str().to_os_string();
+    name.push(tail);
+    PathBuf::from(name)
 }
 
 /// Forget all the lock settings keep for every user but `kept`, as the
@@ -39,11 +119,25 @@ pub fn forget_others(database: &Path, kept: u32) -> Result<()> {
 }
 
 /// What the lock settings keep for `user` under `name`, where they keep
-/// anything. The database is opened as it lies, without being written to
-/// or waiting on anyone, since the phone it belongs to is not running; it
-/// is written without a log of its own, so what it holds is all of it.
+/// anything.
+///
+/// The database is read from a copy, because the phone writes it in SQLite's
+/// write-ahead log mode: a screen lock set or changed while the phone was
+/// running can still be in `locksettings.db-wal` and not yet in
+/// `locksettings.db` itself. Opening the file where it lies, without letting
+/// SQLite touch the log, reads the value before the change - which is a
+/// recovery that checks a credential against the screen lock the phone no
+/// longer has, and a right password read as a wrong one. So the database and
+/// its log are copied somewhere writable and opened there, where SQLite can
+/// replay the log and make its shared-memory file itself, and the copy is
+/// taken away afterwards.
+///
+/// Nothing in `/data` is written to, and the phone is not needed to have been
+/// shut down cleanly: a log left half-written is replayed as far as its own
+/// checksums allow, which is what SQLite does when the phone starts again.
 fn value(database: &Path, name: &str, user: u32) -> Result<Option<String>> {
-    let at = format!("file:{}?immutable=1", database.display());
+    let copy = Copy::of(database)?;
+    let at = format!("file:{}?immutable=1", copy.db.display());
     let flags = rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_URI;
     let db = rusqlite::Connection::open_with_flags(&at, flags).with_context(|| format!("open {}", database.display()))?;
     let mut query = db

@@ -62,11 +62,30 @@ const LIBRARY_PATH: &str = "LD_LIBRARY_PATH";
 pub fn start(programs: &[Started], libraries: Option<&Path>) -> Result<()> {
     let known = accounts();
     for program in programs {
-        let (s, who, given) = readied(program, libraries, &known)?;
+        // One program that will not start is passed over, as init passes over
+        // a service of its own: the programs after it are what the pages and
+        // the phone's keys need, and a build missing one of them is no reason
+        // for the rest not to run.
+        let (s, who, given) = match readied(program, libraries, &known) {
+            Ok(readied) => readied,
+            Err(e) => {
+                let _ = skyward_sys::kmsg(&format!("{} is not started: {e:#}", program.service.path));
+                continue;
+            }
+        };
         if s.oneshot {
-            let status = to_its_end(&s, &who, &given)?;
-            ensure!(status.success(), "{} {} ended: {status}", s.path, s.args.join(" "));
-            skyward_sys::kmsg(&format!("ran {} {}", s.path, s.args.join(" ")))?;
+            let status = match to_its_end(&s, &who, &given) {
+                Ok(status) => status,
+                Err(e) => {
+                    let _ = skyward_sys::kmsg(&format!("{} {} is not run: {e:#}", s.path, s.args.join(" ")));
+                    continue;
+                }
+            };
+            if !status.success() {
+                let _ = skyward_sys::kmsg(&format!("{} {} ended: {status}", s.path, s.args.join(" ")));
+            } else {
+                skyward_sys::kmsg(&format!("ran {} {}", s.path, s.args.join(" ")))?;
+            }
             continue;
         }
         if program.anew {
@@ -82,8 +101,13 @@ pub fn start(programs: &[Started], libraries: Option<&Path>) -> Result<()> {
         }
         let waiting = s.clone();
         let name = Path::new(&s.path).file_name().map_or_else(|| s.path.clone(), |n| n.to_string_lossy().into_owned());
-        thread::Builder::new().name(name).spawn(move || supervise(&s, &who, &given)).context("start a supervising thread")?;
-        ready(&waiting)?;
+        if let Err(e) = thread::Builder::new().name(name).spawn(move || supervise(&s, &who, &given)).context("start a supervising thread") {
+            let _ = skyward_sys::kmsg(&format!("{} has no supervising thread: {e:#}", s.path));
+            continue;
+        }
+        if let Err(e) = ready(&waiting) {
+            let _ = skyward_sys::kmsg(&format!("{} is not ready: {e:#}", s.path));
+        }
     }
     Ok(())
 }

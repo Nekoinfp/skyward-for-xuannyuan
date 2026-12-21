@@ -106,10 +106,11 @@ impl<'a> Weaver<'a> {
     ///
     /// A weaver that talks to a secure element through Android's own OMAPI
     /// service waits on a service a recovery does not run, and the driver
-    /// would hold the caller for tens of seconds before saying so. Four
-    /// seconds is longer than a weaver that can answer takes, and short enough
-    /// that a page is not stuck behind one that cannot.
-    pub const WAIT: std::time::Duration = std::time::Duration::from_secs(4);
+    /// would hold the caller for tens of seconds before saying so. Ten seconds
+    /// is longer than the five the OMAPI service behind a Thales weaver waits
+    /// for its secure element to connect, and short enough that a page is not
+    /// stuck behind one that cannot answer at all.
+    pub const WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
     /// Reach the running weaver, or say that none is.
     pub fn open(binder: &'a skyward_binder::driver::Binder) -> Result<Weaver<'a>> {
