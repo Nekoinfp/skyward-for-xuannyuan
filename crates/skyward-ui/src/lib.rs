@@ -25,7 +25,6 @@ pub mod term;
 pub(crate) mod texts;
 pub mod theme;
 pub mod widgets;
-pub mod zzprobe;
 
 pub use app::App;
 pub use canvas::Canvas;
