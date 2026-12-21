@@ -236,7 +236,7 @@ pub fn open_without_credential(keys: Option<&KeyMint>) -> Result<Opening> {
         let protector = protector(user)?;
         match protector.lock {
             None => {
-                let note = open_user_files(service, user, None, None)?;
+                let note = open_user_files(service, user, &protector, None, None)?;
                 if user == OWNER {
                     owner = note;
                 }
@@ -253,7 +253,8 @@ pub fn open_without_credential(keys: Option<&KeyMint>) -> Result<Opening> {
 /// the secure hardware turns down fails as the
 /// [`Refused`](crate::refused::Refused) it is.
 pub fn unlock(service: &KeyMint, closed: &[Closed], user: u32, credential: &[u8]) -> Result<Vec<Closed>> {
-    let note = open_user_files(service, user, Some(credential), None)?;
+    let protector = protector(user)?;
+    let note = open_user_files(service, user, &protector, Some(credential), None)?;
     let rest = closed.iter().filter(|c| c.user != user).cloned().collect();
     Ok(match user == OWNER {
         true => open_made_up(service, rest, &note),
@@ -279,7 +280,7 @@ fn open_made_up(service: &KeyMint, closed: Vec<Closed>, owner: &Note) -> Vec<Clo
         .into_iter()
         .filter_map(|c| match c.made_up {
             false => Some(c),
-            true => match open_user_files(service, c.user, None, Some(token)) {
+            true => match protector(c.user).and_then(|p| open_user_files(service, c.user, &p, None, Some(token))) {
                 Ok(_) => None,
                 Err(e) => Some(Closed { why: Some(format!("{e:#}")), ..c }),
             },
@@ -518,8 +519,7 @@ const TAG_BYTES: usize = 16;
 /// none, and a user the phone made one up for needs `owner`, the note the
 /// owner's own secret gave. The owner's files open, their shared storage
 /// shows at /sdcard.
-fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>, owner: Option<&Token>) -> Result<Note> {
-    let protector = protector(user)?;
+fn open_user_files(service: &KeyMint, user: u32, protector: &crate::user::Protector, credential: Option<&[u8]>, owner: Option<&Token>) -> Result<Note> {
     let stretched = match &protector.lock {
         Some(lock) => {
             let typed = match made_up_credential(service, user, &protector.id, owner)? {
