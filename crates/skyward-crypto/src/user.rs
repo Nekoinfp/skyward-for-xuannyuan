@@ -56,6 +56,9 @@ pub struct Protector {
     /// What the phone recorded about the screen lock the user set, where
     /// one is set. A user who has set none has nothing recorded.
     pub lock: Option<Lock>,
+    /// The blob to fall back on where the weaver this one is bound to cannot
+    /// be reached at all: none where the phone kept no other.
+    pub fallback: Option<Box<Protector>>,
 }
 
 impl Protector {
@@ -334,7 +337,7 @@ mod tests {
 
     #[test]
     fn the_key_the_secure_world_holds_is_named_after_the_protector() {
-        let p = Protector { id: "08a692c0f39d97c6".into(), blob: Vec::new(), bound: Bound::Weaver(0), lock: None };
+        let p = Protector { id: "08a692c0f39d97c6".into(), blob: Vec::new(), bound: Bound::Weaver(0), lock: None, fallback: None };
         assert_eq!(p.key_alias(), "synthetic_password_8a692c0f39d97c6");
     }
 

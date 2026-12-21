@@ -4,7 +4,7 @@
 //! on, each whatever the other does, and nothing with both off.
 
 use crate::{prop, set_prop, wait_prop};
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -73,7 +73,18 @@ pub fn switch(config: &str, timeout: Duration) -> Result<()> {
     if config == "none" {
         return Ok(());
     }
-    set(config, timeout)
+    // The port is unbound now, and the configuration asked for is bound by an
+    // init rule that waits for the programs behind it: where one of those is
+    // not ready within the wait, the port stays unbound and the phone is
+    // unreachable with nothing on screen to say so. adb needs only adbd, which
+    // is up by then, so the port falls back to it rather than being left dead.
+    match set(config, timeout) {
+        Ok(()) => Ok(()),
+        Err(e) => {
+            let _ = set(rest(ADB.load(Ordering::Relaxed) || config.contains("adb"), false), timeout);
+            Err(e).with_context(|| format!("the port did not take {config}, and was put back on adb"))
+        }
+    }
 }
 
 #[cfg(test)]

@@ -394,6 +394,7 @@ fn protector(user: u32) -> Result<crate::user::Protector> {
     if let Some(said) = &chosen.said {
         let _ = skyward_sys::kmsg(said);
     }
+    let fallback = chosen.fallback.clone();
     let id = chosen.id;
     // A user who has set a screen lock has what the phone recorded about
     // it beside the blob; a user who has set none has nothing there.
@@ -413,11 +414,31 @@ fn protector(user: u32) -> Result<crate::user::Protector> {
             std::fs::read(dir.join(format!("{id}.secdis"))).with_context(|| format!("read what the blob in {} is bound to", dir.display()))?,
         ),
     };
+    // Where the phone kept a second blob beside the recorded one, it is read
+    // here as well: a weaver that cannot answer has nothing else to fall back
+    // on, and the second blob is bound to what the older credential service
+    // checks rather than to the weaver.
+    let fallback = match fallback {
+        Some(other) => Some(Box::new(crate::user::Protector {
+            blob: std::fs::read(dir.join(format!("{other}.spblob"))).with_context(|| format!("read the blob in {}", dir.display()))?,
+            bound: Bound::Secdiscardable(
+                std::fs::read(dir.join(format!("{other}.secdis"))).with_context(|| format!("read what the blob in {} is bound to", dir.display()))?,
+            ),
+            lock: match dir.join(format!("{other}.pwd")).exists() {
+                true => Some(crate::user::Lock::of(&std::fs::read(dir.join(format!("{other}.pwd")))?)?),
+                false => None,
+            },
+            id: other,
+            fallback: None,
+        })),
+        None => None,
+    };
     Ok(crate::user::Protector {
         blob: std::fs::read(dir.join(format!("{id}.spblob"))).with_context(|| format!("read the blob in {}", dir.display()))?,
         bound,
         id,
         lock,
+        fallback,
     })
 }
 
@@ -517,10 +538,30 @@ fn open_user_files(service: &KeyMint, user: u32, credential: Option<&[u8]>, owne
         // the secret is then guarded by nothing else.
         (Bound::Weaver(slot), _) => {
             let binder = Binder::open()?;
-            let weaver = Weaver::open(&binder)?;
-            let key = crate::user::weaver_key(&stretched, weaver.config()?.key_bytes)?;
-            let value = weaver.read(*slot, &key)?;
-            (crate::user::weaver_protector_secret(&stretched, &value), None)
+            let reached = Weaver::open(&binder).and_then(|weaver| {
+                let key = crate::user::weaver_key(&stretched, weaver.config()?.key_bytes)?;
+                weaver.read(*slot, &key)
+            });
+            match reached {
+                Ok(value) => (crate::user::weaver_protector_secret(&stretched, &value), None),
+                Err(e) => {
+                    // The weaver cannot answer, and the phone kept a second
+                    // blob beside this one, bound to what the older credential
+                    // service checks instead. That is the way in, and it is
+                    // taken rather than leaving the user's files shut.
+                    let Some(fallback) = &protector.fallback else {
+                        return Err(e).context(
+                            "the phone's weaver cannot answer, so what guards this user's secret cannot be reached in a recovery; \
+                             this is not about the credential entered",
+                        );
+                    };
+                    let _ = skyward_sys::kmsg(&format!(
+                        "the weaver cannot answer ({e:#}); opening the blob bound beside it, {}",
+                        fallback.id
+                    ));
+                    return open_user_files(service, user, fallback, credential, owner);
+                }
+            }
         }
         // The key holding this user's secret is guarded by the screen lock,
         // so the secure world has to be shown the credential itself before

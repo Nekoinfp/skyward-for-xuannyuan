@@ -310,6 +310,18 @@ fn read_details(cfg: &DeviceConfig, info: &mut skyward_info::DeviceInfo, told: &
 }
 
 /// How far a computer has the USB port, as the port's controller tells.
+/// Whether the port is meant to be serving something: adb or file transfer
+/// is asked for, and the port has not plainly been left offering nothing.
+fn port_is_serving() -> Result<bool> {
+    let asked = skyward_sys::prop("sys.usb.config").unwrap_or_default();
+    if asked.is_empty() || asked == "none" {
+        return Ok(false);
+    }
+    // A port that is plainly unplugged is one to sleep through; one that is
+    // connected or still coming up is not.
+    Ok(usb_link()? != UsbLink::Unplugged)
+}
+
 fn usb_link() -> Result<UsbLink> {
     let controller = skyward_sys::prop("sys.usb.controller").context("init names no USB controller")?;
     let path = Path::new("/sys/class/udc").join(controller).join("state");
@@ -2133,7 +2145,11 @@ impl<'a> Pages<'a> {
             && !joining
             && !running
             && self.asked.is_none()
-            && usb_link()? != UsbLink::Connected)
+            // A port that offers nothing is one to sleep through; one that is
+            // meant to be serving is not, and neither is one mid-enumeration:
+            // the gadget does not always come back from a suspend taken in
+            // that window, which is what made the port drop for good.
+            && !port_is_serving()?)
     }
 
     /// The request in misc is done with: a restart from here on starts the

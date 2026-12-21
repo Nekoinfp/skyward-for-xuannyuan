@@ -45,6 +45,9 @@ pub struct Chosen {
     /// binding for a blob: the recovery writes it to the kernel log, where a
     /// phone's own recovery leaves what it did.
     pub said: Option<String>,
+    /// A blob to fall back on where the weaver the recorded one is bound to
+    /// cannot be reached at all: none where the phone kept no other.
+    pub fallback: Option<String>,
 }
 
 /// The blob to open, which is `id` unless that one is bound to a weaver and
@@ -56,32 +59,21 @@ pub struct Chosen {
 /// with.
 pub fn beside_the_weaver(dir: &Path, id: &str, ids: Vec<String>) -> Result<Chosen> {
     if !bound_to_a_weaver(dir, id) {
-        return Ok(Chosen { id: id.to_string(), said: None });
+        return Ok(Chosen { id: id.to_string(), said: None, fallback: None });
     }
-    // Every blob is written down as it stands, so that a phone which kept
-    // none for the older credential can be told from one whose second blob
-    // is there but does not carry what the way round the weaver needs.
+    // The recorded blob is bound to a weaver, and that weaver is tried first:
+    // this phone's is a Thales secure element reached through OMAPI, which the
+    // recovery does start. The blob beside it is only a fallback, for a weaver
+    // that cannot be reached at all, so it is noted here and not chosen - a
+    // choice made up front would send a phone whose weaver does work down the
+    // older path for no reason.
     let seen = format!("the blob the phone records is bound to a weaver; the blobs beside it are {}", describe(dir, &ids));
     let usable = ids.into_iter().find(|other| !bound_to_a_weaver(dir, other) && has(dir, other, "secdis") && has(dir, other, "pwd"));
-    match usable {
-        Some(other) => {
-            // Said as it happens, so a recovery that opens the second blob
-            // rather than the recorded one can be told apart from one that
-            // opens what the phone recorded.
-            let said = format!("{seen}; opening the one bound beside it: {other}");
-            Ok(Chosen { id: other, said: Some(said) })
-        }
-        None => {
-            // Nothing can open the recorded blob here, and there is no second
-            // one to fall back on. Said before the weaver is asked, so that
-            // the failure that follows is read with its reason.
-            let said = format!(
-                "{seen}; no blob beside it is bound to anything a recovery can reach, \
-                 so the files of the user it belongs to cannot be opened in a recovery"
-            );
-            Ok(Chosen { id: id.to_string(), said: Some(said) })
-        }
-    }
+    let said = match &usable {
+        Some(other) => format!("{seen}; the one bound beside it ({other}) is kept for a weaver that cannot answer"),
+        None => format!("{seen}; no blob beside it is bound to anything a recovery can reach"),
+    };
+    Ok(Chosen { id: id.to_string(), said: Some(said), fallback: usable })
 }
 
 /// Every blob in `dir`, named with the files the phone keeps beside it.
@@ -141,9 +133,15 @@ mod tests {
     }
 
     #[test]
-    fn the_blob_bound_beside_the_weaver_is_taken_when_there_is_one() {
+    fn the_blob_bound_beside_the_weaver_is_kept_for_a_weaver_that_cannot_answer() {
+        // The recorded blob is what is asked for: this phone's weaver is a
+        // Thales secure element the recovery does start, so choosing the
+        // second blob up front would send a working phone down the older path
+        // for no reason. The second one is the fallback.
         let dir = blobs("weaver-beside", &["abc.spblob", "abc.weaver", "abc.pwd", "def.spblob", "def.secdis", "def.pwd"]);
-        assert_eq!(beside_the_weaver(&dir, "abc", vec!["abc".into(), "def".into()]).unwrap().id, "def");
+        let chosen = beside_the_weaver(&dir, "abc", vec!["abc".into(), "def".into()]).unwrap();
+        assert_eq!(chosen.id, "abc", "the recorded blob is what is asked for first");
+        assert_eq!(chosen.fallback.as_deref(), Some("def"), "and the one beside it is what a weaver that cannot answer falls back to");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
@@ -181,7 +179,8 @@ mod tests {
         let said = chosen.said.expect("the phone's log is told what was kept");
         assert!(said.contains("bound to a weaver"), "{said}");
         assert!(said.contains("abc (blob, weaver slot, pwd)"), "the blobs the phone kept, as they are: {said}");
-        assert!(said.contains("cannot be opened in a recovery"), "{said}");
+        assert!(said.contains("no blob beside it is bound to anything a recovery can reach"), "{said}");
+        assert_eq!(chosen.fallback, None, "and there is nothing to fall back to");
         std::fs::remove_dir_all(dir).unwrap();
     }
 
