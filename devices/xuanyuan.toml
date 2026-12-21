@@ -58,6 +58,19 @@ mounted = ["persist"]
 [logd]
 libraries = ["/mnt/system/system/lib64/libsysutils.so", "/mnt/system/system/lib64/libcap.so"]
 
+# The libraries the programs that use the phone's keys are linked against but
+# the recovery's own folder lacks. This phone's vendor partition was built
+# against the system's VNDK and a recovery carries none of it: keymint dies on
+# "library libvndksupport.so not found, needed by libhardware.so" without
+# these, and nothing in the key chain starts, so the data partition never
+# opens. They are copied beside the recovery's own before those programs
+# start, under the names they have.
+[libraries]
+paths = [
+    "/mnt/system/system/lib64/libvndksupport.so",
+    "/mnt/system/system/lib64/bootstrap/libdl_android.so",
+]
+
 # What the phone's own init runs once the system has finished starting, as
 # kernel-post-boot in /vendor/etc/init/hw/init.qti.kernel.rc. The kernel
 # starts the CPU clusters on the performance governor, which holds them at
