@@ -309,7 +309,7 @@ fn register_again(registered: &[(String, String)]) -> Result<()> {
 /// the two readers drops the whole set over one description that says it
 /// is the phone's.
 fn as_framework(text: &str) -> String {
-    text.replace("type=\"device\"", "type=\"framework\"").replace("type='device'", "type='framework'")
+    crate::framework::as_framework(text)
 }
 
 /// Say the same of the descriptions already there, which a recovery ships

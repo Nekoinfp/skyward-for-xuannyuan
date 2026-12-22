@@ -39,6 +39,8 @@ mod relabel;
 mod remembered;
 #[cfg(any(target_os = "android", test))]
 mod reset;
+#[cfg(any(target_os = "android", test))]
+mod framework;
 #[cfg(target_os = "android")]
 mod secure;
 #[cfg(target_os = "android")]
